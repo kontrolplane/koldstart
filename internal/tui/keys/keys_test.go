@@ -32,7 +32,7 @@ func bindings() map[string]key.Binding {
 }
 
 // TestHelp checks every binding has keys and help, its help names each of its keys, a run of
-// digits as 1-4, and its description is lowercase.
+// digits as 1-5, and its description is lowercase.
 func TestHelp(t *testing.T) {
 	for name, b := range bindings() {
 		t.Run(name, func(t *testing.T) {

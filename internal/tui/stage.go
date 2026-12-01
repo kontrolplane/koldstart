@@ -163,16 +163,13 @@ type treeRow struct {
 
 var (
 	functionColumns = []column{
-		{title: functionWord, width: 12, grow: 2},
+		{title: functionWord, width: 12, grow: 1},
 		{title: "last hour", width: sparkWidth, drop: 2},
-		{title: "calls", width: 7, right: true},
-		{title: "errors", width: 6, right: true},
-		{title: "p99", width: 6, right: true, drop: 3},
-		{title: "memory", width: 8, right: true, drop: 4},
-		{title: "timeout", width: 7, right: true, drop: 5},
-		{title: "runtime", width: 15, drop: 6},
-		{title: "code", width: 12, drop: 8},
-		{title: "in lambda", width: 14, grow: 3, drop: 7, middle: true},
+		{title: "calls", width: 8, right: true},
+		{title: "errors", width: 7, right: true},
+		{title: "p99", width: 8, right: true, drop: 3},
+		{title: "memory", width: 9, right: true, drop: 4},
+		{title: "", width: minColumnWidth, grow: 12, drop: 5},
 	}
 	resourceColumns = []column{
 		{title: "resource", width: 22, grow: 2},
@@ -196,6 +193,17 @@ var (
 		{title: "version", width: 12, grow: 4, drop: 6},
 	}
 )
+
+// resourceColumnsFor are the columns of the resources: the resource, its type and what is to say
+// of it, and once m asked for more, its id in aws, which is looked up and opens with the resource.
+// Without the ids, the room they leave goes to the types, so they stay beside the resources.
+func resourceColumnsFor(more bool) []column {
+	columns := slices.Clone(resourceColumns)
+	if !more {
+		columns[0].grow, columns[1].grow, columns[2].hide = 1, 4, true
+	}
+	return columns
+}
 
 // sparkWidth is how wide the sparkline of a function's last hour is in its tab.
 const sparkWidth = 10
@@ -247,9 +255,9 @@ func (s *stageState) setRows(tab stageTab, keys []string, rows []tableRow) {
 	}
 }
 
-// stageHeaderHeight is the tab bar and the rule under it; the facts of the stage are in the
-// frame's top border.
-const stageHeaderHeight = 2
+// stageHeaderHeight is the tab bar, the rule under it and a blank line, so the table under them
+// does not sit on the rule; the facts of the stage are in the frame's top border.
+const stageHeaderHeight = 3
 
 func stageTableHeight() int {
 	return contentHeight - stageHeaderHeight - tableHeaderRows
@@ -423,16 +431,14 @@ func (m model) updateStageTables() model {
 			s.activityCell(r.PhysicalID),
 			calls, errs, p99,
 			text(orDash(megabytes(in.Memory)), styles.ToneBody),
-			text(orDash(seconds(in.Timeout)), styles.ToneBody),
-			text(orDash(in.Runtime), styles.ToneMuted),
-			text(shortSHA(in.Code.SHA256), styles.ToneFaint),
-			text(r.PhysicalID, styles.ToneMuted),
+			nil,
 		})
 	}
 	s.setRows(functionsTab, s.functions, rows)
 
 	s.resources = groupResources(s.st, f)
 	keys, rows := s.resourceRows()
+	s.tables[resourcesTab].base = resourceColumnsFor(m.more)
 	s.setRows(resourcesTab, keys, rows)
 
 	s.outputs, rows = nil, nil
@@ -1042,20 +1048,16 @@ type headFact struct {
 }
 
 // stageFacts are the facts of the stage the frame's top border holds beside the breadcrumb, which
-// names it, in width: how many resources it has and a remove kept, its account and region where
-// they are not the header's, when it was last deployed and by whom, and its lock. Where they do not
-// fit, the date of the deploy and the account go, and then the first of them.
+// names it, in width: how many resources a remove kept, its account and region where they are not
+// the header's, when it was last deployed and by whom, and who holds its lock. Its resources are
+// counted on their tab and its deploys dated on the history, and a lock that is free is not said.
+// Where they do not fit, the account goes, and then the first of them.
 func (m model) stageFacts(width int) string {
 	s := m.state.stage
 	if s.st == nil {
 		return ""
 	}
-	n, noun := len(s.st.Resources), " resources"
-	if n == 1 {
-		noun = " resource"
-	}
-	resources := cell{styles.S(formatInt(n), styles.ToneBody), styles.S(noun, styles.ToneFaint)}
-	facts := []headFact{{value: resources, short: resources}}
+	var facts []headFact
 	if kept := len(s.st.Retained); kept > 0 {
 		k := cell{styles.S(formatInt(kept), styles.ToneBody), styles.S(" kept", styles.ToneFaint)}
 		facts = append(facts, headFact{value: k, short: k})
@@ -1077,11 +1079,8 @@ func (m model) stageFacts(width int) string {
 		facts = append(facts, deployed)
 	default:
 		ago := cell{styles.S(formatAgo(s.st.DeployedAt), styles.ToneBody), styles.S(" by ", styles.ToneFaint), styles.S(orDash(s.st.DeployedBy), styles.ToneMuted)}
-		deployed := headFact{value: append(cell{styles.S(deployedWord+" ", styles.ToneFaint)}, ago...), short: ago}
-		facts = append(facts, deployed, headFact{value: text(formatTime(s.st.DeployedAt), styles.ToneMuted)})
+		facts = append(facts, headFact{value: append(cell{styles.S(deployedWord+" ", styles.ToneFaint)}, ago...), short: ago})
 	}
-	lock := cell{styles.S("lock ", styles.ToneFaint), styles.S("free", styles.ToneFaint)}
-	facts = append(facts, headFact{value: lock, short: lock})
 	if l := s.lock; l != nil {
 		who := cmpOr(l.Who, "someone")
 		if l.Where != "" {
@@ -1095,7 +1094,7 @@ func (m model) stageFacts(width int) string {
 		if l.Operation != "" || !l.Since.IsZero() {
 			held.value = append(held.value, styles.S(" · "+strings.TrimSpace(l.Operation+" "+lockSince(l.Since)), styles.ToneWarning))
 		}
-		facts[len(facts)-1] = held
+		facts = append(facts, held)
 	}
 	return styles.Render(factCell(facts, width)...)
 }
@@ -1179,21 +1178,30 @@ func tabSpans(name, count string, open bool) []styles.Span {
 	return spans
 }
 
-// tabRow draws the tabs of a page, each after the number that opens it, over a rule as wide as
-// width whose stretch under the open tab is in the accent, so which is open reads at a glance:
+// tabRow draws the tabs of a page, each with its count, over a rule as wide as width whose
+// stretch under the open tab is in the accent, so which is open reads at a glance, and at the
+// end of the row, faint, the keys that open one:
 //
-//	1 functions 3   2 resources 20   3 outputs 4   4 history
-//	──────────────────────────────────────────────────────────
+//	functions 3   resources 20   outputs 4   history                tab or 1-4
+//	──────────────────────────────────────────────────────────────────────────
 //
 // The rule is the light one of the frame throughout: the heavy one is wide in some terminals,
-// which wraps the line and leaves the rows under it out of step. Where the tabs with their counts
-// are wider than width, they are drawn without them.
-func tabRow(names []string, counts []string, open, width int) string {
-	whole := len(tabGap) * (len(names) - 1)
-	for i, name := range names {
-		whole += ansi.StringWidth(strconv.Itoa(i+1)+" ") + cellWidth(cell(tabSpans(name, count(counts, i), i == open)))
+// which wraps the line and leaves the rows under it out of step. Where the row is wider than
+// width, the keys go first, and then the counts; withKeys is false where the page puts a note of
+// its own at the end of the row.
+func tabRow(names []string, counts []string, open, width int, withKeys bool) string {
+	whole := func() int {
+		w := len(tabGap) * (len(names) - 1)
+		for i, name := range names {
+			w += cellWidth(cell(tabSpans(name, count(counts, i), i == open)))
+		}
+		return w
 	}
-	if whole > width {
+	opens := tabKeys(len(names))
+	if !withKeys || whole()+len(tabGap)+ansi.StringWidth(opens) > width {
+		opens = ""
+	}
+	if whole() > width {
 		counts = nil
 	}
 	var spans []styles.Span
@@ -1206,7 +1214,7 @@ func tabRow(names []string, counts []string, open, width int) string {
 			under.WriteString(rule.Render(strings.Repeat("─", len(tabGap))))
 			used += len(tabGap)
 		}
-		tab := append([]styles.Span{styles.S(strconv.Itoa(i+1)+" ", styles.ToneFaint)}, tabSpans(name, count(counts, i), i == open)...)
+		tab := tabSpans(name, count(counts, i), i == open)
 		w := ansi.StringWidth(plainText(cell(tab)))
 		spans = append(spans, tab...)
 		if i == open {
@@ -1215,6 +1223,9 @@ func tabRow(names []string, counts []string, open, width int) string {
 			under.WriteString(rule.Render(strings.Repeat("─", w)))
 		}
 		used += w
+	}
+	if opens != "" {
+		spans = append(spans, styles.S(strings.Repeat(" ", width-used-ansi.StringWidth(opens))+opens, styles.ToneFaint))
 	}
 	under.WriteString(rule.Render(strings.Repeat("─", max(0, width-used))))
 	return styles.Render(spans...) + "\n" + under.String()
@@ -1304,8 +1315,9 @@ func (m model) stageView() string {
 	if s.historyLoaded {
 		counts[historyTab] = formatInt(len(s.shownDeploys))
 	}
-	bar, under, _ := strings.Cut(indent(tabRow(stageTabs, counts, int(s.tab), tableWidth())), "\n")
-	if s.tab == functionsTab && s.metricsErr != "" {
+	noted := s.tab == functionsTab && s.metricsErr != ""
+	bar, under, _ := strings.Cut(indent(tabRow(stageTabs, counts, int(s.tab), tableWidth(), !noted)), "\n")
+	if noted {
 		if note := m.metricsNote(contentWidth - ansi.StringWidth(bar) - 4); note != "" {
 			bar = spread(bar, note, contentWidth-1)
 		}
@@ -1313,6 +1325,7 @@ func (m model) stageView() string {
 	return strings.Join([]string{
 		bar,
 		under,
+		"",
 		indent(m.stageBody()),
 	}, "\n")
 }

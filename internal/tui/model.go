@@ -12,7 +12,8 @@ import (
 )
 
 // The layout. The content area fills the terminal inside the chrome: the header, the frame and
-// the footer. Below the minimum a notice asks for a larger terminal.
+// the footer, with a blank line between the frame and each of the other two. Below the minimum a
+// notice asks for a larger terminal.
 const (
 	tableHeaderRows  = 2
 	minTableHeight   = 3
@@ -88,8 +89,11 @@ type model struct {
 	spinner       spinner.Model
 	spinning      bool
 	paused        bool
-	refreshGen    int
-	refreshedAt   time.Time
+	// more is on once m asked for what the pages leave out: the peeks under the tables, and the
+	// sections and figures of a function's overview that are looked up.
+	more        bool
+	refreshGen  int
+	refreshedAt time.Time
 	// stale says the last read of the page on screen failed, so it shows the one at refreshedAt.
 	stale bool
 	// gen numbers the loads; a page keeps the one it waits for and drops the others.

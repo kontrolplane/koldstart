@@ -86,7 +86,9 @@ type functionState struct {
 	pane      invokePane
 }
 
-func functionBodyHeight() int { return contentHeight - 2 }
+// functionBodyHeight is the room of a tab of the function's page, under the tab bar, its rule and
+// the blank line that keeps the tab off the rule.
+func functionBodyHeight() int { return contentHeight - 3 }
 
 // openFunction shows a function of the stage, its overview first, and reads what lambda says of
 // it and its logs.
@@ -325,7 +327,7 @@ func (m model) functionView() string {
 	if !f.logs.loaded {
 		counts[logsTab], counts[invocationsTab] = "", ""
 	}
-	return indent(tabRow(functionTabs, counts, int(f.tab), tableWidth())) + "\n" + body
+	return indent(tabRow(functionTabs, counts, int(f.tab), tableWidth(), true)) + "\n\n" + body
 }
 
 // functionPosition is where the function's tab is: the lines in sight of the overview, the logs
@@ -706,8 +708,41 @@ func (o functionOverview) follow(cursor, scroll int) int {
 // to what is looked up: the configuration, what lambda says of the function now, the last hour,
 // what invokes it, what it uses, its environment and its permissions. In two, the
 // configuration, lambda and the permissions are on the left; the last hour, what invokes it, what
-// it uses and the environment on the right.
+// it uses and the environment on the right. The environment and the permissions, which are looked
+// up, are left out until m asks for more, and so is what lambda says of the function while that
+// needs no attention.
 func (m model) functionOverview() functionOverview {
+	if !m.more {
+		return m.overviewOf(
+			[]overviewSection{model.configSection, model.liveAttention, model.metricSection, model.invokerSection, model.usesSection},
+			[]overviewSection{model.configSection, model.liveAttention},
+			[]overviewSection{model.metricSection, model.invokerSection, model.usesSection},
+		)
+	}
+	return m.overviewOf(
+		[]overviewSection{model.configSection, model.liveSection, model.metricSection, model.invokerSection, model.usesSection, model.envSection, model.permissionSection},
+		[]overviewSection{model.configSection, model.liveSection, model.permissionSection},
+		[]overviewSection{model.metricSection, model.invokerSection, model.usesSection, model.envSection},
+	)
+}
+
+// peekOverview lays out what the peek of a function shows of its overview: its last hour and what
+// invokes it, side by side where two columns fit. The rest is on its page.
+func (m model) peekOverview() functionOverview {
+	return m.overviewOf(
+		[]overviewSection{model.metricSection, model.invokerSection},
+		[]overviewSection{model.metricSection},
+		[]overviewSection{model.invokerSection},
+	)
+}
+
+// overviewSection draws a section of a function's overview into a column.
+type overviewSection func(model, *overviewColumn)
+
+// overviewOf lays out sections of the function's overview under its head: one where the content
+// area is too narrow for two columns, and left and right where it is not. A function not
+// deployed yet has a note in their place.
+func (m model) overviewOf(one, left, right []overviewSection) functionOverview {
 	f := m.state.function
 	width := contentWidth - 2 - overviewGutter
 	o := functionOverview{head: m.overviewHead(width)}
@@ -721,28 +756,19 @@ func (m model) functionOverview() functionOverview {
 		o.cols = []*overviewColumn{c}
 		return o
 	}
-	if contentWidth < overviewTwoColumns {
+	column := func(width int, sections []overviewSection) *overviewColumn {
 		c := newOverviewColumn(width)
-		m.configSection(c)
-		m.liveSection(c)
-		m.metricSection(c)
-		m.invokerSection(c)
-		m.usesSection(c)
-		m.envSection(c)
-		m.permissionSection(c)
-		o.cols = []*overviewColumn{c}
+		for _, section := range sections {
+			section(m, c)
+		}
+		return c
+	}
+	if contentWidth < overviewTwoColumns {
+		o.cols = []*overviewColumn{column(width, one)}
 		return o
 	}
 	inner := contentWidth - 2 - 2*overviewGutter - overviewGap
-	left, right := newOverviewColumn(inner/2), newOverviewColumn(inner-inner/2)
-	m.configSection(left)
-	m.liveSection(left)
-	m.permissionSection(left)
-	m.metricSection(right)
-	m.invokerSection(right)
-	m.usesSection(right)
-	m.envSection(right)
-	o.cols = []*overviewColumn{left, right}
+	o.cols = []*overviewColumn{column(inner/2, left), column(inner-inner/2, right)}
 	return o
 }
 
@@ -754,7 +780,11 @@ func (m model) functionOverview() functionOverview {
 func (m model) overviewHead(width int) []string {
 	f := m.state.function
 	if m.page == functionPage {
-		return append(m.driftNotice(width+overviewGutter), "")
+		notice := m.driftNotice(width + overviewGutter)
+		if len(notice) == 0 {
+			return nil
+		}
+		return append(notice, "")
 	}
 	name := styles.Span{Text: styles.Clean(cmpOr(f.lambdaName, f.name)), Tone: styles.ToneText, Bold: true}
 	width += overviewGutter
@@ -869,8 +899,10 @@ func (m model) inStage(id string) bool {
 	return st != nil && st.Resources[id] != nil
 }
 
-// configSection is what koldstart deployed the function with, beyond the facts in the head; the
-// log group opens on enter.
+// configSection is what koldstart deployed the function with, beyond the facts in the head: its
+// name, its handler or image, and the settings that are not lambda's defaults, a /tmp that is not
+// 512 mb, a reserved concurrency, its layers and its vpc. Once m asked for more, also its arn, the
+// hash of its code, the defaults, and its log group, which opens on enter.
 func (m model) configSection(c *overviewColumn) {
 	f := m.state.function
 	in := f.inputs
@@ -881,15 +913,23 @@ func (m model) configSection(c *overviewColumn) {
 	}
 	c.section("configuration", "")
 	id("name", f.lambdaName, detailRow{})
-	id("arn", f.arn, detailRow{})
+	if m.more {
+		id("arn", f.arn, detailRow{})
+	}
 	if in.Code.ImageURI != "" {
 		id("image", in.Code.ImageURI, detailRow{})
 	} else {
 		id("handler", in.Handler, detailRow{})
 	}
-	c.labelled("code", ident(shortSHA(in.Code.SHA256), styles.ToneFaint, vw), detailRow{copy: in.Code.SHA256}, 1)
-	c.labelled("/tmp", sizeCell(in.EphemeralStorage), detailRow{copy: megabytes(in.EphemeralStorage)}, 1)
-	c.labelled("concurrency", concurrencyCell(in.ReservedConcurrency), detailRow{}, 2)
+	if m.more {
+		c.labelled("code", ident(shortSHA(in.Code.SHA256), styles.ToneFaint, vw), detailRow{copy: in.Code.SHA256}, 1)
+	}
+	if m.more || in.EphemeralStorage != 0 && in.EphemeralStorage != defaultEphemeralStorage {
+		c.labelled("/tmp", sizeCell(in.EphemeralStorage), detailRow{copy: megabytes(in.EphemeralStorage)}, 1)
+	}
+	if m.more || in.ReservedConcurrency != nil {
+		c.labelled("concurrency", concurrencyCell(in.ReservedConcurrency), detailRow{}, 2)
+	}
 	for i, l := range in.Layers {
 		label := ""
 		if i == 0 {
@@ -897,17 +937,22 @@ func (m model) configSection(c *overviewColumn) {
 		}
 		id(label, l, detailRow{})
 	}
-	logGroup := detailRow{}
-	if g := desired.LogGroupID(f.name); m.inStage(g) {
-		logGroup.resource = g
+	if m.more {
+		logGroup := detailRow{}
+		if g := desired.LogGroupID(f.name); m.inStage(g) {
+			logGroup.resource = g
+		}
+		id("log group", f.logGroup, logGroup)
 	}
-	id("log group", f.logGroup, logGroup)
 	if in.VPC != nil {
 		subnets, groups := strings.Join(in.VPC.SubnetIDs, ", "), strings.Join(in.VPC.SecurityGroupIDs, ", ")
 		c.labelled("subnets", text(orDash(styles.Clean(subnets)), styles.ToneBody), detailRow{copy: subnets}, 3)
 		c.labelled("groups", text(orDash(styles.Clean(groups)), styles.ToneBody), detailRow{copy: groups}, 3)
 	}
 }
+
+// defaultEphemeralStorage is the /tmp lambda gives a function that asks for none, in megabytes.
+const defaultEphemeralStorage = 512
 
 // sizeCell is a size koldstart configures, its unit in faint, or a faint dash when it is not set.
 func sizeCell(n int32) cell {
@@ -948,6 +993,26 @@ func (m model) driftNotice(width int) []string {
 		return nil
 	}
 	return wrapped("▲ changed outside koldstart: "+styles.Clean(strings.Join(changed, ", ")), styles.ToneWarning, width, 2)
+}
+
+// liveQuiet says what lambda says of the function needs no attention: it is active, its last
+// update succeeded and it runs what koldstart deployed, or it is still being read. The frame's top
+// border says it is active, so the overview leaves the section out until m asks for more.
+func (m model) liveQuiet() bool {
+	f := m.state.function
+	if f.live == nil || f.liveErr != "" {
+		return f.liveErr == ""
+	}
+	fine := func(status string) bool { return status == "" || stateTone(status) == styles.ToneSuccess }
+	return fine(f.live.State) && fine(f.live.LastUpdate) && len(driftFields(f.inputs, *f.live)) == 0 && !codeChanged(f.inputs, *f.live)
+}
+
+// liveAttention is liveSection where what lambda says of the function needs attention, and
+// nothing where it does not.
+func (m model) liveAttention(c *overviewColumn) {
+	if !m.liveQuiet() {
+		m.liveSection(c)
+	}
 }
 
 // liveSection is what lambda says of the function now, with each setting it runs with that is
@@ -1117,7 +1182,7 @@ func (m model) metricSection(c *overviewColumn) {
 		{label: "throttles", points: mt.Throttles, tone: styles.ToneWarning, total: text(count(sum.Throttles), throttleTone), format: count, unit: perMinute},
 		{label: "duration", points: mt.DurationP99, tone: styles.ToneInfo, stat: "p99", total: text(formatMillis(sum.DurationP99), styles.ToneBody), format: formatMillis, gauge: true},
 		{label: "concurrency", points: mt.Concurrency, tone: styles.ToneMuted, stat: "max", total: text(count(peak(mt.Concurrency)), styles.ToneBody), format: count, gauge: true},
-	}, c.width)...)
+	}, c.width, m.more)...)
 }
 
 // metricSeries is a metric of the last hour as a sparkline draws it: its points, a minute each,
@@ -1174,9 +1239,9 @@ const perMinute = "/min"
 const sparkMin = 12
 
 // sparkLines draw each series as a sparkline, all the same width, what it comes to beside it,
-// its range and its last point as far as they fit, each right aligned, and under them the hour
-// they span. A series of zeros is a dotted baseline, and one without points says so.
-func sparkLines(series []metricSeries, width int) []string {
+// and with figures its range and its last point as far as they fit, each right aligned, and under
+// them the hour they span. A series of zeros is a dotted baseline, and one without points says so.
+func sparkLines(series []metricSeries, width int, figures bool) []string {
 	points, statW, totalW, rangeW, lastW := 0, 0, 0, 0, 0
 	ranges, lasts := make([]string, len(series)), make([]string, len(series))
 	for i, s := range series {
@@ -1193,6 +1258,8 @@ func sparkLines(series []metricSeries, width int) []string {
 	}
 	room, need := width-labelWidth-2-statW-totalW, min(sparkMin, points)
 	switch {
+	case !figures:
+		rangeW, lastW = 0, 0
 	case room-2-rangeW-2-lastW >= need:
 	case room-2-rangeW >= need:
 		lastW = 0

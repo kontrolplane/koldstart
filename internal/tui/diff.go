@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"image/color"
 	"slices"
 	"strings"
 
@@ -386,8 +387,10 @@ func foldRow(first string, n, from, width int) diffRow {
 }
 
 // lineSpans tints a line of a diff within its tone: on a line kept, keys and punctuation faint,
-// values muted, and refs, secrets and outputs in info; on a line added or removed, all but the
-// punctuation in the tone of + or -, the parts that changed marked.
+// values muted, and refs, secrets and outputs in info; on a line added or removed, which sits on
+// the ground of + or -, its text in body and its punctuation muted, the parts that changed marked
+// in the tone of + or -. Where the palette has no such ground, all but the punctuation is in that
+// tone instead.
 func lineSpans(l diffLine) []diffSpan {
 	text := l.text
 	tone, keyTone, brackets, held := styles.ToneMuted, styles.ToneFaint, styles.ToneFaint, styles.ToneInfo
@@ -399,6 +402,10 @@ func lineSpans(l diffLine) []diffSpan {
 		tone = styles.ToneDanger
 		keyTone, brackets, held = tone, tone, tone
 	}
+	mark, quiet := tone, styles.ToneFaint
+	if styles.P.DiffGround(tone) != nil && !styles.Reverse() {
+		tone, keyTone, brackets, held, quiet = styles.ToneBody, styles.ToneBody, styles.ToneBody, styles.ToneBody, styles.ToneMuted
+	}
 	keyEnd, from, to := splitLine(text)
 	lead := indentOf(text)
 	spans := make([]diffSpan, 0, 6)
@@ -407,10 +414,10 @@ func lineSpans(l diffLine) []diffSpan {
 			spans = append(spans, diffSpan{text: s, tone: t})
 		}
 	}
-	add(text[:lead], styles.ToneFaint)
+	add(text[:lead], quiet)
 	if keyEnd > 0 {
 		add(text[lead:keyEnd], keyTone)
-		add(text[keyEnd:from], styles.ToneFaint)
+		add(text[keyEnd:from], quiet)
 	}
 	value := text[from:to]
 	switch {
@@ -424,8 +431,8 @@ func lineSpans(l diffLine) []diffSpan {
 	default:
 		add(value, tone)
 	}
-	add(text[to:], styles.ToneFaint)
-	return markSpans(spans, l.marks, tone)
+	add(text[to:], quiet)
+	return markSpans(spans, l.marks, mark)
 }
 
 // markSpans marks the byte ranges marks of the text of spans, in tone.
@@ -481,30 +488,35 @@ func partSpans(spans []diffSpan, p wrapPart) []diffSpan {
 	return out
 }
 
-// markStyle is how a changed part of a field is painted: in reverse of its tone, bold, so it
-// stands out of a line in the same tone.
+// markStyle is how a changed part of a field is painted: bold on the mark of its tone, a stronger
+// tint than the ground of the line it is on, so it stands out of it. Where the palette has no
+// such ground, it is the reverse of its tone.
 func markStyle(t styles.Tone) lipgloss.Style {
 	s := lipgloss.NewStyle().Bold(true)
-	if styles.Reverse() {
+	switch bg := styles.P.DiffMark(t); {
+	case styles.Reverse():
 		return s.Foreground(styles.P.Color(t)).Reverse(true)
+	case bg != nil:
+		return s.Foreground(styles.P.Text).Background(bg)
 	}
 	return s.Foreground(styles.P.Base).Background(styles.P.Color(t))
 }
 
-// drawRow draws a row of the diff: the marker of the change navigated to, the gutter of + and -,
-// rowInset in, on every part of a line, and the row's spans. target is set on the fold enter
-// opens.
-func drawRow(r diffRow, current, target bool) string {
+// drawRow draws a row of the diff in width: the marker of the change navigated to, the gutter of
+// + and -, rowInset in, on every part of a line, and the row's spans. A line added or removed is
+// on the ground of its sign from the gutter to the end of the row, where the palette has one.
+// target is set on the fold enter opens.
+func drawRow(r diffRow, current, target bool, width int) string {
 	var b strings.Builder
 	if current {
 		b.WriteString(styles.Accent("▌") + pad(rowInset-1, nil))
 	} else {
 		b.WriteString(pad(rowInset, nil))
 	}
+	sign, tone := "  ", styles.ToneFaint
 	switch {
 	case r.fold >= 0:
 		b.WriteString("  ")
-		tone := styles.ToneFaint
 		if target {
 			tone = styles.ToneAccent
 		}
@@ -513,18 +525,32 @@ func drawRow(r diffRow, current, target bool) string {
 		}
 		return b.String()
 	case r.op == '+':
-		b.WriteString(styles.Fg(styles.ToneSuccess).Render("+ "))
+		sign, tone = "+ ", styles.ToneSuccess
 	case r.op == '-':
-		b.WriteString(styles.Fg(styles.ToneDanger).Render("- "))
-	default:
-		b.WriteString("  ")
+		sign, tone = "- ", styles.ToneDanger
 	}
+	var ground color.Color
+	if !styles.Reverse() {
+		ground = styles.P.DiffGround(tone)
+	}
+	on := func(s lipgloss.Style) lipgloss.Style {
+		if ground != nil {
+			return s.Background(ground)
+		}
+		return s
+	}
+	b.WriteString(on(styles.Fg(tone)).Render(sign))
+	used := 0
 	for _, s := range r.spans {
+		used += ansi.StringWidth(s.text)
 		if s.mark {
 			b.WriteString(markStyle(s.tone).Render(s.text))
 			continue
 		}
-		b.WriteString(styles.Fg(s.tone).Render(s.text))
+		b.WriteString(on(styles.Fg(s.tone)).Render(s.text))
+	}
+	if ground != nil {
+		b.WriteString(pad(width-used, ground))
 	}
 	return b.String()
 }
@@ -598,7 +624,7 @@ func (m model) diffLines() lazyLines {
 	target := d.foldInSight(l)
 	lines.addDrawn(len(l.rows), func(i int) string {
 		r := l.rows[i]
-		return drawRow(r, r.change >= 0 && r.change == d.change, i == target)
+		return drawRow(r, r.change >= 0 && r.change == d.change, i == target, diffTextWidth())
 	})
 	return lines
 }

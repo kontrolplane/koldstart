@@ -43,7 +43,7 @@ type overviewState struct {
 var overviewColumns = []column{
 	{title: "app", width: 14, grow: 2},
 	{title: "stage", width: 12, grow: 1},
-	{title: "region", width: 14, drop: 1},
+	{title: regionWord, width: 14, drop: 1},
 	{title: "deployed", width: 10},
 	{title: "by", width: 10, grow: 1, drop: 3},
 	{title: resourcesWord, width: 10, right: true, drop: 2},
@@ -113,7 +113,8 @@ func (m model) updateOverviewTable() model {
 	for _, s := range o.shown {
 		rows = append(rows, overviewRow(s, s.App == m.project, w))
 	}
-	o.table.base = overviewColumnsFor(w)
+	regions := slices.ContainsFunc(o.shown, func(s cli.StageSummary) bool { return s.Region != m.ident.Region })
+	o.table.base = overviewColumnsFor(w, m.more, regions)
 	o.table.setRows(rows)
 	if cur != nil {
 		for i, s := range o.shown {
@@ -145,16 +146,24 @@ func stageCountsOf(stages []cli.StageSummary) stageCounts {
 }
 
 // overviewColumnsFor are the columns of the stages, the count of resources as wide as its widest
-// count and note of what is kept, so neither is cut while the table has room.
-func overviewColumnsFor(w stageCounts) []column {
+// count and note of what is kept, so neither is cut while the table has room. Until m asked for
+// more, the count is left out, and so is the region while every stage is in the header's.
+func overviewColumnsFor(w stageCounts, more, regions bool) []column {
 	cols := slices.Clone(overviewColumns)
 	for i, c := range cols {
-		if c.title == resourcesWord {
+		switch c.title {
+		case resourcesWord:
 			cols[i].width = max(c.width, w.resources+w.kept)
+			cols[i].hide = !more
+		case regionWord:
+			cols[i].hide = !more && !regions
 		}
 	}
 	return cols
 }
+
+// regionWord is the title of the column of the stages' regions.
+const regionWord = "region"
 
 // keptNote says how many resources a remove left in place, or nothing for none.
 func keptNote(n int) string {
@@ -172,7 +181,7 @@ func overviewRow(s cli.StageSummary, local bool, w stageCounts) tableRow {
 		app = append(app, styles.S(" ●", styles.ToneAccent))
 	}
 	row := tableRow{app, text(styles.Clean(s.Stage), styles.ToneBody), text(styles.Clean(s.Region), styles.ToneMuted)}
-	lock := text("free", styles.ToneFaint)
+	lock := text("", styles.ToneFaint)
 	if s.Lock != nil {
 		lock = lockCell(s.Lock)
 	}
@@ -301,6 +310,9 @@ func (m model) overviewView() string {
 	o := m.state.overview
 	if len(o.table.rows) == 0 {
 		return indent(withNote(o.table, o.emptyNote(m.keys)))
+	}
+	if !m.more {
+		return indent(o.table.View())
 	}
 	return indent(withPeek(o.table, func(height int) []string { return m.overviewPeek(tableWidth()) }))
 }

@@ -390,7 +390,7 @@ func (m model) resourceLines() lazyLines {
 func (m model) resourceBody() (lazyLines, int) {
 	r := m.state.resource
 	width := resourceWidth()
-	lines := lazyOf(append(append(m.headLines(width), ""), strings.Split(tabRow(resourceTabs, nil, int(r.tab), width), "\n")...))
+	lines := lazyOf(append(append(m.headLines(width), ""), strings.Split(tabRow(resourceTabs, nil, int(r.tab), width, true), "\n")...))
 	var tab lazyLines
 	var at int
 	if r.tab == liveTab {

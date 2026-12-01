@@ -7,7 +7,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/kontrolplane/koldstart/internal/tui/styles"
 )
 
 // dvOps are the ops of a diff, a byte each.
@@ -420,5 +423,48 @@ func TestDiffLayout(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestDiffRowGround checks a line a diff adds or removes is drawn on the ground of its sign to
+// the end of the row, what changed on it on the stronger mark, and a line kept on neither; and
+// that sixteen colours, which have no such grounds, keep the tone and reverse video.
+func TestDiffRowGround(t *testing.T) {
+	const width = 40
+	text := `"memory": `
+	tests := []struct {
+		name string
+		op   byte
+		tone styles.Tone
+	}{
+		{name: "added", op: '+', tone: styles.ToneSuccess},
+		{name: "removed", op: '-', tone: styles.ToneDanger},
+		{name: "kept", op: ' ', tone: styles.ToneFaint},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			row := diffRow{op: tt.op, change: -1, fold: -1, spans: []diffSpan{{text: text, tone: styles.ToneBody}, {text: "512", tone: tt.tone, mark: tt.op != ' '}}}
+			got := drawRow(row, false, false, width)
+			ground := styles.P.DiffGround(tt.tone)
+			if ground == nil {
+				if w := ansi.StringWidth(got); w != rowInset+2+len(text)+3 {
+					t.Errorf("a line kept is %d wide, padded as if it had a ground: %q", w, got)
+				}
+				return
+			}
+			if w := ansi.StringWidth(got); w != rowInset+2+width {
+				t.Errorf("the row is %d wide, want its ground to the end of %d", w, rowInset+2+width)
+			}
+			if tail := pad(width-len(text)-3, ground); !strings.HasSuffix(got, tail) {
+				t.Errorf("the row does not end on its ground: %q", got)
+			}
+			if mark := markStyle(tt.tone).Render("512"); !strings.Contains(got, mark) || mark == styles.Fg(styles.ToneText).Bold(true).Background(ground).Render("512") {
+				t.Errorf("what changed is not on a mark stronger than the line's ground: %q", got)
+			}
+			themeUse(t, true, false, colorprofile.ANSI)
+			if plain := drawRow(row, false, false, width); ansi.StringWidth(plain) != rowInset+2+len(text)+3 || !strings.Contains(plain, styles.Fg(tt.tone).Bold(true).Reverse(true).Render("512")) {
+				t.Errorf("in sixteen colours the row is not its tone in reverse: %q", plain)
+			}
+		})
 	}
 }

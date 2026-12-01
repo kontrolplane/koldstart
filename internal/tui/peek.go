@@ -22,11 +22,13 @@ import (
 // something. A tab whose rows leave less shows its table alone.
 const peekMin = 6
 
-// stageBody is the table of the open tab and, in the room its rows leave, a peek of the row
-// under the cursor, so a stage of a few functions or outputs fills its page with what they are
-// rather than with nothing. A table of more rows than fit takes the page, as it did.
+// stageBody is the table of the open tab and, once m asked for more, in the room its rows leave,
+// a peek of the row under the cursor. A table of more rows than fit takes the page.
 func (m model) stageBody() string {
 	s := m.state.stage
+	if !m.more {
+		return s.tables[s.tab].View()
+	}
 	return withPeek(s.tables[s.tab], func(height int) []string { return m.peekLines(tableWidth(), height) })
 }
 
@@ -74,10 +76,9 @@ func (m model) peekLines(width, height int) []string {
 	return lines
 }
 
-// functionPeek is the overview of a function, as its page draws it, in the room under the
-// table: its name and facts, then its configuration, what lambda says of it now, its permissions,
-// its last hour, what invokes it and its environment, as far as they fit. Enter opens the page,
-// where they scroll.
+// functionPeek is a function at a glance, in the room under the table: its name and facts, then
+// its last hour and what invokes it, as its page draws them and as far as they fit. Enter opens
+// the page, which has the rest.
 func (m model) functionPeek(name string, height int) []string {
 	s := m.state.stage
 	res := s.st.Resources[desired.FunctionID(name)]
@@ -90,7 +91,7 @@ func (m model) functionPeek(name string, height int) []string {
 	if p, ok := s.peekLive[res.PhysicalID]; ok {
 		pm.state.function.live, pm.state.function.liveAt, pm.state.function.liveErr = p.live, p.at, p.err
 	}
-	o := pm.functionOverview()
+	o := pm.peekOverview()
 	head := slices.Clone(o.head)
 	width := contentWidth - 2
 	head[0] = styles.SectionHeader(styles.Clean(res.PhysicalID), width-ansi.StringWidth(openHint)-1) + " " + styles.Faint(openHint)
@@ -136,7 +137,7 @@ const peekEvery = 5 * time.Second
 func (m model) loadPeekLive() (model, tea.Cmd) {
 	s := &m.state.stage
 	t := s.tables[functionsTab]
-	if m.page != stagePage || s.tab != functionsTab || s.st == nil || t.cursor >= len(s.keys[functionsTab]) {
+	if !m.more || m.page != stagePage || s.tab != functionsTab || s.st == nil || t.cursor >= len(s.keys[functionsTab]) {
 		return m, nil
 	}
 	res := s.st.Resources[desired.FunctionID(s.keys[functionsTab][t.cursor])]
@@ -220,7 +221,7 @@ type stagePeekMsg struct {
 func (m model) loadStagePeek() (model, tea.Cmd) {
 	o := &m.state.overview
 	sel, ok := m.selectedStage()
-	if m.page != overviewPage || !ok || notDeployed(sel) || sel.Err != nil {
+	if !m.more || m.page != overviewPage || !ok || notDeployed(sel) || sel.Err != nil {
 		return m, nil
 	}
 	if p, ok := o.peeks[sel.StageRef]; ok && time.Since(p.at) < peekEvery {

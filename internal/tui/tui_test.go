@@ -26,7 +26,7 @@ func TestOpensOnTheProjectStage(t *testing.T) {
 	if m.page != stagePage || m.state.stage.ref != ordersDev {
 		t.Fatalf("page %v on %v, want the stage orders/dev", m.page, m.state.stage.ref)
 	}
-	if !strings.Contains(screen(m), "orders-dev-api") {
+	if !strings.Contains(screen(m), "▌ api ") {
 		t.Error("the stage does not list its function")
 	}
 	m = pressKeys(t, m, "q")

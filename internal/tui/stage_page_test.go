@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,9 +40,10 @@ func sdBorder(m model) string {
 }
 
 // TestStageHead checks the facts of the stage in the frame's top border, beside the breadcrumb
-// that names it: its resources and what a remove kept, when it was deployed and by whom, and its
-// lock, without the account and region the header shows, the shorter forms where the whole line
-// does not fit, and the lock alone where those do not either.
+// that names it: what a remove kept, when it was deployed and by whom, and who holds its lock,
+// without the account and region the header shows, the resources their tab counts or a lock that
+// is free, the shorter forms where the whole line does not fit, and the lock alone where those do
+// not either.
 func TestStageHead(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -52,8 +54,8 @@ func TestStageHead(t *testing.T) {
 	}{
 		{
 			name: "deployed and locked", width: 200,
-			facts: []string{"200 resources · 1 kept · deployed 3h ago by levi · " + formatTime(time.Now().Add(-3 * time.Hour))[:9], " · ● ana on ana-mbp · deploy since ", ", 4m ago"},
-			not:   []string{"123456789012", "eu-west-1"},
+			facts: []string{" 1 kept · deployed 3h ago by levi · ● ana on ana-mbp · deploy since ", ", 4m ago"},
+			not:   []string{"123456789012", "eu-west-1", "resources"},
 		},
 		{
 			name: "narrow", width: 80,
@@ -62,7 +64,8 @@ func TestStageHead(t *testing.T) {
 		},
 		{
 			name: "free", width: 120, prep: func(f *fakeBackend) { delete(f.locks, ordersDev) },
-			facts: []string{"deployed 3h ago by levi · ", " · lock free"},
+			facts: []string{"1 kept · deployed 3h ago by levi ─"},
+			not:   []string{"lock"},
 		},
 		{
 			name: "a lock that says little", width: 120, prep: func(f *fakeBackend) { f.locks[ordersDev] = &state.LockInfo{} },
@@ -75,7 +78,7 @@ func TestStageHead(t *testing.T) {
 				st := state.New("orders", "dev", "eu-west-1", "123456789012")
 				f.states[ordersDev] = st
 			},
-			facts: []string{"0 resources · not deployed yet · d plans its first deploy · ● ana on ana-mbp"},
+			facts: []string{" not deployed yet · d plans its first deploy · ● ana on ana-mbp"},
 			not:   []string{"kept"},
 		},
 	}
@@ -86,7 +89,7 @@ func TestStageHead(t *testing.T) {
 				tt.prep(f)
 			}
 			m := sdAt(t, f, tt.width, 30)
-			border, at := sdLine(m, "stages › app orders › stage dev")
+			border, at := sdLine(m, "stages › orders › dev")
 			if at < 0 {
 				t.Fatalf("no breadcrumb of orders/dev in:\n%s", screen(m))
 			}
@@ -473,5 +476,53 @@ func TestStageLayout(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestFunctionPeek checks the functions are a table alone until m asks for more, and then the
+// peek under them shows a function at a glance, its facts, its last hour and what invokes it, and
+// leaves what its page has to the page.
+func TestFunctionPeek(t *testing.T) {
+	lean := started(t, newFake(t))
+	if v := screen(lean); strings.Contains(v, openHint) || !strings.Contains(v, "m more") {
+		t.Errorf("the functions show a peek before m asked for it, or do not say m shows more:\n%s", v)
+	}
+	v := screen(pressKeys(t, lean, "m"))
+	for _, want := range []string{"orders-dev-api", openHint, "nodejs22.x · arm64", "last hour ─", "invoked by ─", "m less"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("the peek lacks %q:\n%s", want, v)
+		}
+	}
+	for _, not := range []string{"configuration ─", "in lambda now ─", "permissions ─", "environment ─", "handler"} {
+		if strings.Contains(v, not) {
+			t.Errorf("the peek shows %q, which is on the function's page:\n%s", not, v)
+		}
+	}
+}
+
+// TestStageTabNumbers checks each tab of a stage opens by the number the tab bar gives it, the
+// fifth, the history, as the first, and that the footer leaves remove to the help.
+func TestStageTabNumbers(t *testing.T) {
+	m := started(t, newFake(t))
+	for i, name := range stageTabs {
+		got := pressKeys(t, m, strconv.Itoa(i+1))
+		if int(got.state.stage.tab) != i {
+			t.Errorf("%d opens tab %d, want %s", i+1, got.state.stage.tab, name)
+		}
+		if foot := ansi.Strip(got.footer()); strings.Contains(foot, "remove") {
+			t.Errorf("the footer of %s offers to remove the stage: %q", name, foot)
+		}
+	}
+}
+
+// TestResourcesMore checks the resources leave out their ids in aws until m asks for more, and
+// say m shows more.
+func TestResourcesMore(t *testing.T) {
+	m := pressKeys(t, started(t, newFake(t)), "2")
+	if v := screen(m); strings.Contains(v, "id in aws") || !strings.Contains(v, "m more") {
+		t.Errorf("the resources show their ids before m asked for them, or do not say m shows more:\n%s", v)
+	}
+	if v := screen(pressKeys(t, m, "m")); !strings.Contains(v, "id in aws") || !strings.Contains(v, "orders-dev-api") {
+		t.Errorf("after m the resources do not show their ids:\n%s", v)
 	}
 }

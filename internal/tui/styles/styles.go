@@ -99,6 +99,37 @@ type Palette struct {
 	Warning color.Color
 	Info    color.Color
 	Danger  color.Color
+
+	// AddedGround and RemovedGround are the grounds a line a diff adds or removes sits on, a tint
+	// of success and of danger, and AddedMark and RemovedMark the stronger tints under the part of
+	// it that changed. The palettes of the terminal's own sixteen colours have none.
+	AddedGround   color.Color
+	RemovedGround color.Color
+	AddedMark     color.Color
+	RemovedMark   color.Color
+}
+
+// DiffGround is the ground of a line a diff adds, for the tone of success, or removes, for the
+// tone of danger, and nil for any other tone or a palette without one.
+func (p Palette) DiffGround(t Tone) color.Color {
+	switch t {
+	case ToneSuccess:
+		return p.AddedGround
+	case ToneDanger:
+		return p.RemovedGround
+	}
+	return nil
+}
+
+// DiffMark is the ground of the part of a line that changed, as DiffGround is the line's.
+func (p Palette) DiffMark(t Tone) color.Color {
+	switch t {
+	case ToneSuccess:
+		return p.AddedMark
+	case ToneDanger:
+		return p.RemovedMark
+	}
+	return nil
 }
 
 var (
@@ -109,7 +140,8 @@ var (
 // Dark sits on the terminal's own dark ground. Tints mix cornsilk into a neutral dark so only the
 // accent reads as olive: the surface is 12% cornsilk, the selection 30% olive, the rules 16% and
 // 38% cornsilk, and the body, muted and faint text 92%, 74% and 55%. Danger is a shade lighter than
-// the token, to read at 4.5:1 on the selection.
+// the token, to read at 4.5:1 on the selection. The grounds of a diff are 18% success and danger
+// on the base, and its marks 45%.
 var Dark = Palette{
 	Dark:      true,
 	Base:      lipgloss.Color("#1A1A1A"),
@@ -127,12 +159,18 @@ var Dark = Palette{
 	Warning:   lipgloss.Color("#F7AB1B"),
 	Info:      lipgloss.Color("#53A2FF"),
 	Danger:    lipgloss.Color("#FF6B6E"),
+
+	AddedGround:   lipgloss.Color("#15382E"),
+	RemovedGround: lipgloss.Color("#432929"),
+	AddedMark:     lipgloss.Color("#0E664C"),
+	RemovedMark:   lipgloss.Color("#813E40"),
 }
 
 // Light is the cornsilk stock. Hierarchy is a tint of black forest, never a grey: the surface is
 // 5% black forest, the selection 12%, the rules 20% and 30%, and faint text 68%, which reads at
 // 4.5:1 on the stock. The olive, copper and the statuses are the tokens' hues a step darker in
-// oklch, so they read at 4.5:1 on the selection too.
+// oklch, so they read at 4.5:1 on the selection too. The grounds of a diff are 12% success and 10%
+// danger on the stock, and its marks 40%.
 var Light = Palette{
 	Dark:      false,
 	Base:      cornsilk,
@@ -150,6 +188,11 @@ var Light = Palette{
 	Warning:   lipgloss.Color("#8C5600"),
 	Info:      lipgloss.Color("#0061BC"),
 	Danger:    lipgloss.Color("#C8000A"),
+
+	AddedGround:   lipgloss.Color("#E0EACE"),
+	RemovedGround: lipgloss.Color("#F9E1CB"),
+	AddedMark:     lipgloss.Color("#98C3A2"),
+	RemovedMark:   lipgloss.Color("#E8968A"),
 }
 
 // Dark256 is Dark in the 256 colours of xterm. The cube has no olive dark enough for the
@@ -171,6 +214,11 @@ var Dark256 = Palette{
 	Warning:   ansi.IndexedColor(214),
 	Info:      ansi.IndexedColor(75),
 	Danger:    ansi.IndexedColor(210),
+
+	AddedGround:   ansi.IndexedColor(22),
+	RemovedGround: ansi.IndexedColor(52),
+	AddedMark:     ansi.IndexedColor(28),
+	RemovedMark:   ansi.IndexedColor(88),
 }
 
 // Light256 is Light in the 256 colours of xterm. Its darkest amber is the one copper and warning
@@ -192,6 +240,11 @@ var Light256 = Palette{
 	Warning:   ansi.IndexedColor(94),
 	Info:      ansi.IndexedColor(25),
 	Danger:    ansi.IndexedColor(160),
+
+	AddedGround:   ansi.IndexedColor(194),
+	RemovedGround: ansi.IndexedColor(224),
+	AddedMark:     ansi.IndexedColor(157),
+	RemovedMark:   ansi.IndexedColor(217),
 }
 
 // Dark16 names the terminal's own sixteen colours by role, for a dark ground. The accent is cyan,

@@ -152,7 +152,7 @@ func TestPrependKeepsTheView(t *testing.T) {
 	if v := ansi.Strip(m.logsView()); v != shown {
 		t.Errorf("the view moved:\n%s\nwas:\n%s", v, shown)
 	}
-	if got, want := m.position(), "lines 4,881–4,910 of 5,000"; got != want {
+	if got, want := m.position(), "lines 4,882–4,910 of 5,000"; got != want {
 		t.Errorf("position %q, want %q, the lines in sight ten further down", got, want)
 	}
 }
@@ -257,10 +257,10 @@ func TestLogsNarrow(t *testing.T) {
 		}
 	}
 	lines := strings.Split(ansi.Strip(m.logsView()), "\n")
-	if len(lines) < 3 {
+	if len(lines) < logsHeadLines+2 {
 		t.Fatalf("the line did not wrap:\n%s", strings.Join(lines, "\n"))
 	}
-	for _, line := range lines[2:] {
+	for _, line := range lines[logsHeadLines+1:] {
 		if rest, ok := strings.CutPrefix(line, " ▌"); ok {
 			line = "  " + rest
 		}

@@ -95,7 +95,7 @@ func TestUnreadableStage(t *testing.T) {
 		not  string
 	}{
 		{name: "the row", want: "✗ unreadable", not: "AccessDenied"},
-		{name: "the peek", want: "could not read the stage: AccessDenied"},
+		{name: "the peek", keys: []string{"m"}, want: "could not read the stage: AccessDenied"},
 		{name: "enter", keys: []string{"enter"}, want: "is not authorised to perform s3:GetObject"},
 	}
 	for _, tt := range tests {
@@ -363,7 +363,7 @@ func TestStaleMarkers(t *testing.T) {
 			b := &leftoversBackend{fakeBackend: newFake(t)}
 			b.function = cli.FunctionState{State: "Active"}
 			b.live = map[string]any{"BillingMode": "PROVISIONED"}
-			m := pressKeys(t, leftoversStarted(t, b), tt.keys...)
+			m := pressKeys(t, leftoversStarted(t, b), append([]string{"m"}, tt.keys...)...)
 			if v := screen(m); strings.Contains(v, "could not read") {
 				t.Fatalf("a good read says it failed:\n%s", v)
 			}

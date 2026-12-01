@@ -88,7 +88,7 @@ func TestNavBack(t *testing.T) {
 		{name: "function from an invocation", reach: []string{"enter"}, prep: []string{"tab", "tab", "j"}, into: []string{"enter"}, inside: invocationPage},
 		{name: "function logs from a plan", reach: []string{"enter"}, prep: []string{"tab", "/", "l", "i", "n", "e", "enter", "k", "k"}, into: []string{"d"}, inside: planPage},
 		{name: "function overview from a plan", reach: []string{"enter"}, prep: []string{"j", "j"}, into: []string{"d"}, inside: planPage},
-		{name: "function overview from its log group", reach: []string{"enter"}, prep: slices.Repeat([]string{"j"}, 6), into: []string{"enter"}, inside: resourcePage},
+		{name: "function overview from its log group", reach: []string{"enter", "m"}, prep: slices.Repeat([]string{"j"}, 6), into: []string{"enter"}, inside: resourcePage},
 		{name: "history from a version", prep: []string{"shift+tab", "j"}, into: []string{"enter"}, inside: versionPage},
 		{name: "version from a diff", reach: []string{"shift+tab", "j", "enter"}, prep: []string{"j", "j"}, into: []string{"enter"}, inside: diffPage},
 		{name: "plan from a diff", reach: []string{"d"}, prep: []string{"j", "k"}, into: []string{"enter"}, inside: diffPage},
@@ -279,7 +279,7 @@ func TestNavPosition(t *testing.T) {
 		bottom []string
 		end    string
 	}{
-		{name: "function overview", reach: []string{"enter"}, top: "lines 1–", bottom: []string{"G"}},
+		{name: "function overview", reach: []string{"enter", "m"}, top: "lines 1–", bottom: []string{"G"}},
 		{name: "logs", reach: []string{"enter", "tab"}, top: "lines 1–", bottom: []string{"G"}, end: "of 212"},
 		{name: "invocation", reach: []string{"enter", "tab", "tab", "G", "enter"}, top: "lines 1–", bottom: []string{"G"}},
 		{name: "invoke", reach: []string{"enter", "shift+tab", "i"}, top: "lines 1–", bottom: slices.Repeat([]string{"pgdown"}, 60)},
@@ -416,15 +416,15 @@ func TestNavBreadcrumb(t *testing.T) {
 		want string
 	}{
 		{page: "overview", want: "╭─ stages ─"},
-		{page: "stage", want: "stages › app orders › stage dev › functions ─"},
-		{page: "function", want: "stages › app orders › stage dev › function api › overview ─"},
-		{page: "logs", want: "stages › app orders › stage dev › function api › logs ─"},
-		{page: "invocation", want: "stages › app orders › stage dev › function api › invocations › request 33333333 ─"},
-		{page: "resource", want: "stages › app orders › stage dev › resource table ─"},
-		{page: "plan", want: "stages › app orders › stage dev › deploy ─"},
-		{page: "diff", want: "stages › app orders › stage dev › deploy › function/api ─"},
-		{page: "unlock", want: "stages › app orders › stage dev › unlock ─"},
-		{page: "run here", want: "stages › app orders › stage prod › function api › invoke › run here ─"},
+		{page: "stage", want: "stages › orders › dev › functions ─"},
+		{page: "function", want: "stages › orders › dev › function api › overview ─"},
+		{page: "logs", want: "stages › orders › dev › function api › logs ─"},
+		{page: "invocation", want: "stages › orders › dev › function api › invocations › request 33333333 ─"},
+		{page: "resource", want: "stages › orders › dev › resource table ─"},
+		{page: "plan", want: "stages › orders › dev › deploy ─"},
+		{page: "diff", want: "stages › orders › dev › deploy › function/api ─"},
+		{page: "unlock", want: "stages › orders › dev › unlock ─"},
+		{page: "run here", want: "stages › orders › prod › function api › invoke › run here ─"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.page, func(t *testing.T) {
@@ -450,8 +450,8 @@ func TestNavBreadcrumbNarrow(t *testing.T) {
 		width    int
 		want     string
 	}{
-		{name: "fits", function: "api", want: "stages › app orders › stage dev › function api › logs"},
-		{name: "middle folds", function: long, want: "stages › … › function " + long + " › logs"},
+		{name: "fits", function: "api", want: "stages › orders › dev › function api › logs"},
+		{name: "middle folds", function: long, want: "stages › … › dev › function " + long + " › logs"},
 		{name: "function cut", function: long, width: 30, want: "stages › … › checkoutc… › logs"},
 	}
 	for _, tt := range tests {
@@ -543,8 +543,45 @@ func TestFitHints(t *testing.T) {
 	}
 }
 
-// TestFooterNarrow checks the footer of each page at 80 by 24 keeps the filter or search where
-// the page has one, beside its main action and the keys that move.
+// TestFootHints checks the footer shows at most footHintCount hints before help and back, the
+// page's own before the keys every page has, in their order, m the last of them on a page that
+// leaves something out, and a short list whole.
+func TestFootHints(t *testing.T) {
+	m := started(t, newFake(t))
+	k := m.keys
+	tests := []struct {
+		name string
+		prep func(t *testing.T, m model) model
+		want [][2]string
+	}{
+		{
+			name: "the functions of a stage",
+			prep: func(_ *testing.T, m model) model { return m },
+			want: [][2]string{hint(k.View), hint(k.Invoke), hint(k.Deploy), hint(k.More), hint(k.Help), hint(k.Quit)},
+		},
+		{
+			name: "paused, with how to resume",
+			prep: func(t *testing.T, m model) model { return pressKeys(t, m, "p") },
+			want: [][2]string{hint(k.View), hint(k.Invoke), hint(k.Pause, "resume"), hint(k.More), hint(k.Help), hint(k.Quit)},
+		},
+		{
+			name: "the help, whole",
+			prep: func(t *testing.T, m model) model { return pressKeys(t, m, "?") },
+			want: [][2]string{{"any key", "close"}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.prep(t, m).footHints()
+			if !slices.EqualFunc(got, tt.want, func(a, b [2]string) bool { return a == b }) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestFooterNarrow checks the footer of each page at 80 by 24 keeps its main action and the keys
+// that are the page's own, the filter or search among them, before the keys every page has.
 func TestFooterNarrow(t *testing.T) {
 	pages := layoutPages(t, 80, 24)
 	tests := []struct {
@@ -552,13 +589,13 @@ func TestFooterNarrow(t *testing.T) {
 		page string
 		want []string
 	}{
-		{name: "the stages", page: "overview", want: []string{"enter open", "/ filter", "? help", "q quit"}},
-		{name: "a stage", page: "stage", want: []string{"enter open", "tab next tab", "/ filter"}},
-		{name: "the resources", page: "stage resources", want: []string{"enter/space fold", "tab next tab", "/ filter"}},
-		{name: "the logs", page: "logs", want: []string{"enter open line", "/ filter", "tab next tab"}},
-		{name: "the invocations", page: "invocations", want: []string{"enter open", "↑/↓ choose", "tab next tab"}},
+		{name: "the stages", page: "overview", want: []string{"enter open", "d plan", "? help", "q quit"}},
+		{name: "a stage", page: "stage", want: []string{"enter open", "i invoke", "d plan"}},
+		{name: "the resources", page: "stage resources", want: []string{"enter/space fold", "d plan"}},
+		{name: "the logs", page: "logs", want: []string{"enter open line", "f unfollow", "/ filter"}},
+		{name: "the invocations", page: "invocations", want: []string{"enter open", "i invoke"}},
 		{name: "a resource", page: "resource", want: []string{"tab applied / in aws", "r refresh"}},
-		{name: "a resource in aws", page: "resource in aws", want: []string{"tab applied / in aws", "↑/↓ move", "/ search"}},
+		{name: "a resource in aws", page: "resource in aws", want: []string{"tab applied / in aws", "enter/space fold", "/ search"}},
 		{name: "an invocation", page: "invocation", want: []string{"↑/↓ scroll", "n/p next / previous"}},
 		{name: "a plan", page: "plan", want: []string{"ctrl+s deploy", "enter diff"}},
 		{name: "an output", page: "output", want: []string{"r refresh"}},

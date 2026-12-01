@@ -78,7 +78,7 @@ func TestArchitectureRows(t *testing.T) {
 			t.Errorf("row %d =\n%q, want\n%q", i, got, w)
 		}
 	}
-	if v := screen(m); !strings.Contains(v, "4 architecture 2") {
+	if v := screen(m); !strings.Contains(v, "   architecture 2   ") {
 		t.Errorf("the tab bar does not count 2 functions:\n%s", v)
 	}
 }
@@ -170,17 +170,43 @@ func TestUsesSection(t *testing.T) {
 	}
 }
 
-// TestTabRowFits checks the tabs of a stage leave out their counts rather than run past the
-// width the narrowest terminal gives them.
+// TestTabRowFits checks the tabs of a stage name the keys that open them once, at the end of
+// their row, and not a number before each; and that they leave out the keys, and then their
+// counts, rather than run past the width a narrow terminal gives them.
 func TestTabRowFits(t *testing.T) {
 	counts := []string{"12", "1,204", "18", "30", "12"}
-	for _, width := range []int{74, 120} {
-		bar, _, _ := strings.Cut(tabRow(stageTabs, counts, 0, width), "\n")
-		if w := ansi.StringWidth(bar); w > width {
-			t.Errorf("at %d the tabs are %d wide: %q", width, w, ansi.Strip(bar))
-		}
+	tests := []struct {
+		name  string
+		width int
+		want  []string
+		not   []string
+	}{
+		{name: "wide", width: 120, want: []string{"functions 12   resources 1,204", " tab or 1-5"}, not: []string{"2 resources"}},
+		{name: "no room for the keys", width: 74, want: []string{"resources 1,204"}, not: []string{"tab or"}},
+		{name: "no room for the counts", width: 60, want: []string{"functions   resources   outputs"}, not: []string{"1,204", "tab or"}},
 	}
-	if bar := ansi.Strip(tabRow(stageTabs, counts, 0, 120)); !strings.Contains(bar, "2 resources 1,204") {
-		t.Errorf("at 120 the counts were left out: %q", bar)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bar, under, _ := strings.Cut(ansi.Strip(tabRow(stageTabs, counts, 0, tt.width, true)), "\n")
+			if w := ansi.StringWidth(bar); w > tt.width {
+				t.Errorf("the tabs are %d wide, wider than %d: %q", w, tt.width, bar)
+			}
+			if w := ansi.StringWidth(under); w != tt.width {
+				t.Errorf("the rule is %d wide, want %d", w, tt.width)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(bar, want) {
+					t.Errorf("no %q in %q", want, bar)
+				}
+			}
+			for _, not := range tt.not {
+				if strings.Contains(bar, not) {
+					t.Errorf("%q in %q", not, bar)
+				}
+			}
+		})
+	}
+	if bar := ansi.Strip(tabRow(stageTabs, counts, 0, 120, false)); strings.Contains(bar, "tab or") {
+		t.Errorf("the keys are drawn where the page has a note of its own: %q", bar)
 	}
 }

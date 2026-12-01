@@ -138,15 +138,15 @@ func TestTableFitsContent(t *testing.T) {
 		},
 		{
 			name: "functions on 80 columns", columns: functionColumns, width: 76,
-			rows:  []tableRow{row("invoice-render", "▁▂▃▄▅▆▇█▇▆", "1,740", "12", "48ms", "384 mb", "14s", "nodejs22.x", "d5e474f8c12a", "r2ui-shop-dev-api")},
+			rows:  []tableRow{row("invoice-render", "▁▂▃▄▅▆▇█▇▆", "1,740", "12", "48ms", "384 mb", "")},
 			whole: []string{"invoice-render", "▁▂▃▄▅▆▇█▇▆", "1,740", "384 mb"},
-			shows: []string{"function", "last hour", "calls", "errors", "p99", "memory", "timeout"},
+			shows: []string{"function", "last hour", "calls", "errors", "p99", "memory", ""},
 		},
 		{
 			name: "functions on 120 columns", columns: functionColumns, width: 116,
-			rows:  []tableRow{row("invoice-render", "▁▂▃▄▅▆▇█▇▆", "1,740", "12", "48ms", "384 mb", "14s", "nodejs22.x", "d5e474f8c12a", "r2ui-shop-dev-invoice-render")},
-			whole: []string{"invoice-render", "nodejs22.x", "r2ui-shop-dev-invoice-render"},
-			shows: []string{"function", "last hour", "calls", "errors", "p99", "memory", "timeout", "runtime", "in lambda"},
+			rows:  []tableRow{row("a-function-with-quite-a-long-name", "▁▂▃▄▅▆▇█▇▆", "1,740", "12", "48ms", "384 mb", "")},
+			whole: []string{"a-function-with-quite-a-long-name", "48ms", "384 mb"},
+			shows: []string{"function", "last hour", "calls", "errors", "p99", "memory", ""},
 		},
 	}
 	for _, tt := range tests {

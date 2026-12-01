@@ -54,6 +54,9 @@ type KeyMap struct {
 	PrevMatch key.Binding
 	Refresh   key.Binding
 	Pause     key.Binding
+	// More shows what a page leaves out until it is asked for, and hides it again: the peek under
+	// a table, and the sections and figures of a function's overview that are looked up.
+	More      key.Binding
 	Yes       key.Binding
 	No        key.Binding
 	Back      key.Binding
@@ -77,7 +80,7 @@ var Keys = KeyMap{
 	Filter:    key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
 	NextTab:   key.NewBinding(key.WithKeys("tab"), key.WithHelp("tab", "next tab")),
 	PrevTab:   key.NewBinding(key.WithKeys("shift+tab"), key.WithHelp("shift+tab", "previous tab")),
-	Tab:       key.NewBinding(key.WithKeys("1", "2", "3", "4"), key.WithHelp("1-4", "open tab")),
+	Tab:       key.NewBinding(key.WithKeys("1", "2", "3", "4", "5"), key.WithHelp("1-5", "open tab")),
 	Deploy:    key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "plan")),
 	Apply:     key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "apply")),
 	Remove:    key.NewBinding(key.WithKeys("ctrl+d"), key.WithHelp("ctrl+d", "remove")),
@@ -104,6 +107,7 @@ var Keys = KeyMap{
 	PrevMatch: key.NewBinding(key.WithKeys("N", "shift+n"), key.WithHelp("shift+n", "previous match")),
 	Refresh:   key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh")),
 	Pause:     key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "pause")),
+	More:      key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "more")),
 	Yes:       key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "yes")),
 	No:        key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "no")),
 	Back:      key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),

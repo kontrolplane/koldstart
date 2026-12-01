@@ -157,7 +157,7 @@ func TestDialogKeepsTheAnswer(t *testing.T) {
 				return m
 			}},
 	}
-	for _, size := range [][2]int{{78, 22}, {80, 24}} {
+	for _, size := range [][2]int{{78, 22}, {80, 23}} {
 		for _, tt := range tests {
 			t.Run(fmt.Sprintf("%s %dx%d", tt.name, size[0], size[1]), func(t *testing.T) {
 				f := newFake(t)

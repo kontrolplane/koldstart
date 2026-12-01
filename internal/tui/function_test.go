@@ -270,7 +270,7 @@ func TestOverviewStates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFake(t)
 			f.function, f.metricsErr = tt.function, tt.metricsErr
-			m := pressKeys(t, started(t, f), "enter")
+			m := pressKeys(t, started(t, f), "enter", "m")
 			if tt.liveErr != nil {
 				m.state.function.live = nil
 				m, _ = update(t, m, functionLiveMsg{gen: m.state.function.liveGen, err: tt.liveErr})
@@ -382,7 +382,7 @@ func fdRowText(m model) string {
 // and refs shown by what they stand for, and what invokes the function listed by its kind and
 // what it is, its url first.
 func TestOverviewEnvironmentAndTriggers(t *testing.T) {
-	v := screen(pressKeys(t, started(t, fdFull(t)), "enter"))
+	v := screen(pressKeys(t, started(t, fdFull(t)), "enter", "m"))
 	for _, want := range []string{
 		"environment 5", "BILLING_URL  output billing/prod.url", "DATABASE_URL  postgres://app:" + hidden + "@db:5432/orders",
 		"KEY  ssm:/orders/key", "STRIPE_SECRET  " + hidden, "TABLE  orders",
@@ -428,7 +428,7 @@ func TestOverviewPermissions(t *testing.T) {
 			if tt.noRole {
 				delete(f.states[ordersDev].Resources, "role/api")
 			}
-			m := pressKeys(t, started(t, f), "enter")
+			m := pressKeys(t, started(t, f), "enter", "m")
 			m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 80})
 			v := screen(m)
 			for _, want := range tt.want {
@@ -469,7 +469,7 @@ func TestOverviewCopy(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.row, func(t *testing.T) {
-			m := pressKeys(t, started(t, fdFull(t)), "enter")
+			m := pressKeys(t, started(t, fdFull(t)), "enter", "m")
 			m = fdCursorTo(t, m, tt.row)
 			if got := m.functionCopyValue(); got != tt.want {
 				t.Errorf("c on %q copies %q, want %q", fdRowText(m), got, tt.want)
@@ -501,7 +501,7 @@ func TestOverviewOpen(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.row, func(t *testing.T) {
 			fdOpened = nil
-			m := fdCursorTo(t, pressKeys(t, started(t, fdFull(t)), "enter"), tt.row)
+			m := fdCursorTo(t, pressKeys(t, started(t, fdFull(t)), "enter", "m"), tt.row)
 			left := navSnapshot(m)
 			opened := pressKeys(t, m, "enter")
 			switch {
@@ -542,7 +542,7 @@ func TestFunctionOverviewHints(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.row, func(t *testing.T) {
-			m := fdCursorTo(t, pressKeys(t, started(t, fdFull(t)), "enter"), tt.row)
+			m := fdCursorTo(t, pressKeys(t, started(t, fdFull(t)), "enter", "m"), tt.row)
 			got := ""
 			for _, h := range m.shortHelp() {
 				if h[0] == "enter" {
@@ -596,7 +596,7 @@ func TestFunctionHintsWithoutRows(t *testing.T) {
 // end of the page in sight on the last, the frame saying which lines are, and moves back up one
 // row at a time.
 func TestOverviewCursor(t *testing.T) {
-	m := pressKeys(t, started(t, fdFull(t)), "enter")
+	m := pressKeys(t, started(t, fdFull(t)), "enter", "m")
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	if v := screen(m); !strings.Contains(v, "lines 1–") || strings.Contains(v, "invoked by") {
 		t.Fatalf("at 80×24 the overview should be cut, with a hint:\n%s", v)
@@ -643,7 +643,7 @@ func TestOverviewColumns(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(formatInt(tt.width), func(t *testing.T) {
-			m := pressKeys(t, started(t, fdFull(t)), "enter")
+			m := pressKeys(t, started(t, fdFull(t)), "enter", "m")
 			m, _ = update(t, m, tea.WindowSizeMsg{Width: tt.width, Height: 80})
 			o := m.functionOverview()
 			if len(o.cols) != tt.cols {
@@ -687,13 +687,13 @@ func TestOverviewHead(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := tt.prep(pressKeys(t, started(t, fdFull(t)), "enter"))
+			m := tt.prep(pressKeys(t, started(t, fdFull(t)), "enter", "m"))
 			meta, _ := m.frameMeta()
 			v := ansi.Strip(meta) + "\n" + screen(m)
 			if !strings.Contains(v, tt.want) {
 				t.Errorf("want %q in the frame's border or the page:\n%s", tt.want, v)
 			}
-			if head := m.functionOverview().head; len(head) != 1 || strings.TrimSpace(ansi.Strip(head[0])) != "" {
+			if head := m.functionOverview().head; len(head) != 0 {
 				t.Errorf("the head on the page is %q, want the facts in the border alone", head)
 			}
 		})
@@ -731,7 +731,7 @@ func TestSparkLines(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lines := sparkLines(tt.series, tt.width)
+			lines := sparkLines(tt.series, tt.width, true)
 			var got []string
 			for _, l := range lines {
 				if w := ansi.StringWidth(l); w > tt.width {
@@ -767,7 +767,7 @@ func TestSparkLinesLineUp(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			lines := sparkLines(tt.series, 100)
+			lines := sparkLines(tt.series, 100, true)
 			ends := map[int]bool{}
 			for _, l := range lines[:len(tt.series)] {
 				ends[ansi.StringWidth(l)] = true
@@ -919,13 +919,74 @@ func TestOverviewStale(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := pressKeys(t, started(t, fdFull(t)), "enter")
+			m := pressKeys(t, started(t, fdFull(t)), "enter", "m")
 			m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 80})
 			v := screen(tt.fail(t, m))
 			for _, want := range tt.want {
 				if !strings.Contains(v, want) {
 					t.Errorf("the overview has no %q:\n%s", want, v)
 				}
+			}
+		})
+	}
+}
+
+// TestOverviewMore checks a function's overview leaves out what is looked up, its environment, its
+// permissions, the figures beside its last hour, its arn and log group, and what lambda says of it
+// while that needs no attention, until m asks for more, and hides them again.
+func TestOverviewMore(t *testing.T) {
+	detail := []string{"environment", "permissions ─", "/min", "in lambda now ─", "log group", " arn  arn:"}
+	m := pressKeys(t, started(t, fdFull(t)), "enter")
+	lean := screen(m)
+	for _, want := range []string{"configuration ─", "last hour ─", "invoked by", "m more"} {
+		if !strings.Contains(lean, want) {
+			t.Errorf("the overview lacks %q:\n%s", want, lean)
+		}
+	}
+	for _, not := range detail {
+		if strings.Contains(lean, not) {
+			t.Errorf("the overview shows %q before m asked for it:\n%s", not, lean)
+		}
+	}
+	m = pressKeys(t, m, "m")
+	more := screen(m)
+	for _, want := range append(detail, "m less") {
+		if !strings.Contains(more, want) {
+			t.Errorf("after m the overview lacks %q:\n%s", want, more)
+		}
+	}
+	if again := screen(pressKeys(t, m, "m")); again != lean {
+		t.Errorf("m a second time does not hide it again:\n%s", again)
+	}
+}
+
+// TestOverviewLiveAttention checks the overview shows what lambda says of a function, without m,
+// as soon as it needs attention: a state that is not active, an update that failed, a setting
+// changed outside koldstart, or a read that failed.
+func TestOverviewLiveAttention(t *testing.T) {
+	tests := []struct {
+		name  string
+		set   func(f *functionState)
+		quiet bool
+	}{
+		{name: "active and as deployed", set: func(*functionState) {}, quiet: true},
+		{name: "still being read", set: func(f *functionState) { f.live = nil }, quiet: true},
+		{name: "inactive", set: func(f *functionState) { f.live.State = "Inactive" }},
+		{name: "its last update failed", set: func(f *functionState) { f.live.LastUpdate = "Failed" }},
+		{name: "memory changed outside koldstart", set: func(f *functionState) { f.live.Memory = f.inputs.Memory * 2 }},
+		{name: "could not be read", set: func(f *functionState) { f.live, f.liveErr = nil, "aws said no" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := pressKeys(t, started(t, fdFull(t)), "enter")
+			live := *m.state.function.live
+			m.state.function.live = &live
+			tt.set(&m.state.function)
+			if got := m.liveQuiet(); got != tt.quiet {
+				t.Errorf("quiet %v, want %v", got, tt.quiet)
+			}
+			if shown := strings.Contains(screen(m), "in lambda now ─"); shown == tt.quiet {
+				t.Errorf("in lambda now shown %v, want %v:\n%s", shown, !tt.quiet, screen(m))
 			}
 		})
 	}

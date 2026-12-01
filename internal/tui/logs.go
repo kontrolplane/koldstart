@@ -489,7 +489,7 @@ func (m model) scrollTo(list logList, cur int) model {
 		l.scroll = below + rows - height
 	}
 	if cur == list.first() {
-		l.scroll = below + rows + 1 - height
+		l.scroll = below + rows + logsHeadLines - height
 	}
 	l.scroll = max(0, l.scroll)
 	return m
@@ -1030,8 +1030,12 @@ func (m model) logsView() string {
 	}
 	lines := make([]string, 0, w.end-w.start)
 	for i := w.start; i < w.end; i++ {
-		if i < w.head {
+		if i == 0 && w.head > 0 {
 			lines = append(lines, " "+m.logsHead(tableWidth()))
+			continue
+		}
+		if i < w.head {
+			lines = append(lines, "")
 			continue
 		}
 		lines = append(lines, m.paintLogRow(w.rows[i-w.head], w.list, w.cursor, logWidth()))
@@ -1051,6 +1055,10 @@ type logsWindow struct {
 	start, end int
 }
 
+// logsHeadLines are the lines above the oldest of the logs once they are all in sight: the head
+// line, and a blank one that keeps the lines off it.
+const logsHeadLines = 2
+
 // logsWindow works out the lines of the logs in sight at the scroll, the newest at the bottom.
 func (m model) logsWindow() logsWindow {
 	l := &m.state.function.logs
@@ -1059,7 +1067,7 @@ func (m model) logsWindow() logsWindow {
 	w.cursor = m.cursorItem(w.list)
 	w.rows, w.all = m.tailRows(w.list, l.scroll+height)
 	if w.all {
-		w.head = 1
+		w.head = logsHeadLines
 	}
 	total := len(w.rows) + w.head
 	w.end = total - min(l.scroll, max(0, total-height))

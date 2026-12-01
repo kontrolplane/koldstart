@@ -1,4 +1,4 @@
-Set FontSize 20
+Set FontSize 28
 Set Width 2400
 Set Height 1350
 Set BorderRadius 10
@@ -13,7 +13,7 @@ Hide
   Type "q"
   Wait+Screen@10s /production/
   Down
-  Wait+Screen@10s /storefront/
+  Wait+Screen@10s /2 of 3/
   Sleep 1s
 Show
 
@@ -31,6 +31,15 @@ Sleep 2s
 Screenshot ./assets/pages/stage/functions.png
 
 Sleep 500ms
+Type "m"
+Wait+Screen@10s /invoked by/
+Sleep 3s
+
+Screenshot ./assets/pages/stage/functions-more.png
+
+Sleep 500ms
+Type "m"
+Sleep 1s
 Type "2"
 Sleep 2s
 Down@600ms 2
@@ -56,7 +65,13 @@ Screenshot ./assets/pages/output/details.png
 Sleep 500ms
 Type "q"
 Sleep 1s
-Type "4"
+Tab
+Sleep 2s
+
+Screenshot ./assets/pages/stage/architecture.png
+
+Sleep 500ms
+Tab
 Wait+Screen@10s /failed/
 Sleep 2s
 
@@ -75,7 +90,7 @@ Sleep 1s
 Type "1"
 Sleep 1s
 Enter
-Wait+Screen@10s /successful/
+Wait+Screen@10s /invoked by/
 Sleep 2s
 
 Screenshot ./assets/pages/function/overview.png

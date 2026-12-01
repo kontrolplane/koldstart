@@ -305,11 +305,11 @@ func TestLogsStamps(t *testing.T) {
 			m, _ := onLogs(t, []cli.LogEvent{{Time: at, Message: long}})
 			m = pressKeys(t, m, tt.keys...)
 			lines := strings.Split(ansi.Strip(m.logsView()), "\n")
-			if len(lines) < 3 || !strings.HasPrefix(lines[1][len(" ▌ "):], tt.prefix) {
+			if len(lines) < logsHeadLines+2 || !strings.HasPrefix(lines[logsHeadLines][len(" ▌ "):], tt.prefix) {
 				t.Fatalf("the line is drawn as %q, want it to start %q", lines, tt.prefix)
 			}
-			if !strings.HasPrefix(lines[2][len(" ▌ "):], tt.next) {
-				t.Errorf("the line wraps to %q, want it to start %q", lines[2], tt.next)
+			if !strings.HasPrefix(lines[logsHeadLines+1][len(" ▌ "):], tt.next) {
+				t.Errorf("the line wraps to %q, want it to start %q", lines[logsHeadLines+1], tt.next)
 			}
 			if got, want := m.state.function.logs.room(), logWidth()-tt.column; got != want {
 				t.Errorf("the lines have %d columns, want %d", got, want)

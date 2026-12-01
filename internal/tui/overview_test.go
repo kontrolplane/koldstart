@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,7 +92,7 @@ func TestOverviewCounts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFake(t)
 			f.app = ""
-			m := started(t, f)
+			m := pressKeys(t, started(t, f), "m")
 			for i := range m.state.overview.stages {
 				m.state.overview.stages[i].Resources = tt.resources[i]
 				m.state.overview.stages[i].Retained = tt.retained[i]
@@ -130,7 +131,7 @@ func TestOverviewLock(t *testing.T) {
 		lock  state.LockInfo
 		want  string
 	}{
-		{name: "a deploy", stage: "dev", row: 1, lock: state.LockInfo{Who: "github-actions[bot]", Operation: "deploy"}, want: "● deploy by github-ac…"},
+		{name: "a deploy", stage: "dev", row: 1, lock: state.LockInfo{Who: "github-actions[bot]", Operation: "deploy"}, want: "● deploy by github-act…"},
 		{name: "no operation", stage: "dev", row: 1, lock: state.LockInfo{Who: "ci"}, want: "● locked by ci"},
 		{name: "no one", stage: "dev", row: 1, lock: state.LockInfo{Operation: "remove"}, want: "● remove by someone"},
 		{name: "not deployed yet", stage: "pr-12", row: 2, lock: state.LockInfo{Who: "ci", Operation: "deploy"}, want: "● deploy by ci"},
@@ -175,7 +176,7 @@ func TestOverviewPeekNotes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFake(t)
 			f.stage = "pr-12"
-			m := pressKeys(t, started(t, f), "q")
+			m := pressKeys(t, started(t, f), "q", "m")
 			if tt.set != nil {
 				tt.set(&m)
 			}
@@ -280,11 +281,15 @@ func TestOverviewHints(t *testing.T) {
 	}
 }
 
-// TestPauseHint checks the footer offers p to pause, and to resume once paused.
+// TestPauseHint checks p pauses from the hints of the page, which the footer leaves to the help
+// with the other keys every page has, and that the footer says p resumes once paused.
 func TestPauseHint(t *testing.T) {
 	m := pressKeys(t, started(t, newFake(t)), "q")
-	if !strings.Contains(ansi.Strip(m.footer()), "p pause") {
-		t.Errorf("the footer %q does not offer to pause", ansi.Strip(m.footer()))
+	if !slices.Contains(m.shortHelp(), hint(m.keys.Pause)) {
+		t.Errorf("the hints %q do not offer to pause", m.shortHelp())
+	}
+	if strings.Contains(ansi.Strip(m.footer()), "p pause") {
+		t.Errorf("the footer %q offers to pause, a key every page has", ansi.Strip(m.footer()))
 	}
 	m = pressKeys(t, m, "p")
 	if !strings.Contains(ansi.Strip(m.footer()), "p resume") {
@@ -300,47 +305,61 @@ func TestLoadingHints(t *testing.T) {
 	}
 }
 
-// TestHeaderFitsBucket checks the header gives a long state bucket the room the columns beside it
-// leave, instead of an equal share that cut it while the project's column stood half empty.
-func TestHeaderFitsBucket(t *testing.T) {
-	for _, width := range []int{100, 120, 200} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
+// TestHeaderOneLine checks the header is one line that fits its width, with the profile, account,
+// region and project whole while there is room, and without their labels before any is cut.
+func TestHeaderOneLine(t *testing.T) {
+	tests := []struct {
+		name  string
+		width int
+		want  []string
+	}{
+		{name: "narrow", width: 78, want: []string{"123456789012", "eu-west-1", "orders  dev "}},
+		{name: "wide", width: 120, want: []string{"profile ", "account 123456789012", "region eu-west-1", "project orders  dev "}},
+		{name: "wider", width: 200, want: []string{"profile ", "account 123456789012", "region eu-west-1", "project orders  dev "}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			m := newTestModel(t, newFake(t))
-			m, _ = update(t, m, tea.WindowSizeMsg{Width: width, Height: 30})
-			m.ident.Bucket = "koldstart-state-000000000000-ap-southeast-2"
+			m, _ = update(t, m, tea.WindowSizeMsg{Width: tt.width, Height: 30})
 			h := ansi.Strip(m.header())
-			for _, want := range []string{m.ident.Bucket, "orders  dev ", "user/levi"} {
+			if strings.Contains(h, "\n") {
+				t.Errorf("the header is more than one line:\n%s", h)
+			}
+			for _, want := range tt.want {
 				if !strings.Contains(h, want) {
-					t.Errorf("the header cuts %q:\n%s", want, h)
+					t.Errorf("the header lacks %q:\n%s", want, h)
 				}
 			}
-			for line := range strings.SplitSeq(h, "\n") {
-				if w := ansi.StringWidth(line); w > width {
-					t.Errorf("a line of the header is %d wide, wider than %d", w, width)
-				}
+			if w := ansi.StringWidth(h); w > tt.width {
+				t.Errorf("the header is %d wide, wider than %d", w, tt.width)
 			}
 		})
 	}
 }
 
-// TestShareWidths checks the widths of the header's columns: equal while each fits its share,
-// and otherwise what a narrow column leaves goes to a wide one.
-func TestShareWidths(t *testing.T) {
+// TestHelpIdentity checks the help says where the state is kept and as whom, which the header
+// leaves out, and that the line fits the width it is given with the end of the bucket whole.
+func TestHelpIdentity(t *testing.T) {
+	m := newTestModel(t, newFake(t))
+	m.ident.Bucket = "koldstart-state-000000000000-ap-southeast-2"
 	tests := []struct {
 		name  string
-		want  []int
 		width int
-		got   []int
+		want  []string
 	}{
-		{name: "equal shares fit", want: []int{20, 30, 20}, width: 90, got: []int{30, 30, 30}},
-		{name: "one wide", want: []int{20, 46, 23}, width: 115, got: []int{28, 54, 31}},
-		{name: "not enough", want: []int{20, 46, 23}, width: 75, got: []int{20, 32, 23}},
-		{name: "two wide", want: []int{10, 50, 50}, width: 70, got: []int{10, 30, 30}},
+		{name: "whole", width: 100, want: []string{"state in " + m.ident.Bucket, "as user/levi"}},
+		{name: "cut", width: 40, want: []string{"state in kol", "southeast-2", "as user/levi"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shareWidths(tt.want, tt.width); fmt.Sprint(got) != fmt.Sprint(tt.got) {
-				t.Errorf("shareWidths(%v, %d) = %v, want %v", tt.want, tt.width, got, tt.got)
+			line := ansi.Strip(m.identity(tt.width))
+			for _, want := range tt.want {
+				if !strings.Contains(line, want) {
+					t.Errorf("the identity lacks %q: %q", want, line)
+				}
+			}
+			if w := ansi.StringWidth(line); w > tt.width {
+				t.Errorf("the identity is %d wide, wider than %d", w, tt.width)
 			}
 		})
 	}
@@ -417,6 +436,46 @@ func TestHelpNamesEveryKey(t *testing.T) {
 		b, ok := reflect.TypeAssert[key.Binding](v.Field(i))
 		if ok && !named[b.Help().Key] {
 			t.Errorf("the help does not name %s, %s: %s", v.Type().Field(i).Name, b.Help().Key, b.Help().Desc)
+		}
+	}
+}
+
+// TestOverviewLean checks the stages leave out what the header says and what is looked up, the
+// region while every stage is in the header's, the count of resources and a lock that is free,
+// until m asks for more, and show the region at once where a stage is in another.
+func TestOverviewLean(t *testing.T) {
+	f := newFake(t)
+	f.app = ""
+	m := started(t, f)
+	titles := func(m model) string {
+		for line := range strings.SplitSeq(screen(m), "\n") {
+			if strings.Contains(line, " app ") && strings.Contains(line, " stage ") {
+				return line
+			}
+		}
+		t.Fatalf("no header row in:\n%s", screen(m))
+		return ""
+	}
+	if got := titles(m); !strings.Contains(got, regionWord) {
+		t.Errorf("stages in two regions do not show the regions: %q", got)
+	}
+	for i := range m.state.overview.stages {
+		m.state.overview.stages[i].Region = m.ident.Region
+	}
+	m = m.updateOverviewTable()
+	lean := titles(m)
+	for _, not := range []string{regionWord, resourcesWord} {
+		if strings.Contains(lean, not) {
+			t.Errorf("the stages show %q before m asked for more: %q", not, lean)
+		}
+	}
+	if v := screen(m); strings.Contains(v, " free") {
+		t.Errorf("the stages say a lock is free:\n%s", v)
+	}
+	more := titles(pressKeys(t, m, "m"))
+	for _, want := range []string{regionWord, resourcesWord} {
+		if !strings.Contains(more, want) {
+			t.Errorf("after m the stages lack %q: %q", want, more)
 		}
 	}
 }

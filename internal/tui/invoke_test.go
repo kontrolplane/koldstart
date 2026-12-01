@@ -692,7 +692,7 @@ func TestInvokeFocusedKeys(t *testing.T) {
 	}{
 		{name: "narrow", width: 80, want: []string{"esc events"}, absent: []string{"shift+c copy path"}},
 		{name: "wide", width: 120, want: []string{"v payload / result", "i invoke", "esc events"}},
-		{name: "large", width: 200, want: []string{"v payload / result", "i invoke", "shift+c copy path", "esc events"}},
+		{name: "large", width: 200, want: []string{"v payload / result", "i invoke", "esc events"}, absent: []string{"shift+c copy path"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

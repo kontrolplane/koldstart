@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,6 +93,45 @@ func (m model) refresh() (model, tea.Cmd) {
 		return m.refreshFunction(true)
 	}
 	return m, nil
+}
+
+// hasMore says the page on screen leaves something out that m shows: the stages and the functions
+// and outputs of a stage their peek, its resources their ids in aws, and a function's overview its
+// permissions, its environment, the settings it leaves at their defaults and the figures beside
+// its last hour.
+func (m model) hasMore() bool {
+	switch m.page {
+	case overviewPage:
+		return true
+	case stagePage:
+		s := m.state.stage
+		return s.st != nil && (s.tab == functionsTab || s.tab == outputsTab || s.tab == resourcesTab)
+	case functionPage:
+		return m.state.function.tab == overviewTab
+	}
+	return false
+}
+
+// toggleMore shows what the pages leave out, or hides it again, and reads what the peek that
+// comes into sight shows.
+func (m model) toggleMore() (model, tea.Cmd) {
+	m.more = !m.more
+	m = m.updateOverviewTable().updateStageTables()
+	switch m.page {
+	case overviewPage:
+		return m.loadStagePeek()
+	case stagePage:
+		return m.loadPeekLive()
+	}
+	return m, nil
+}
+
+// moreHint is m as it works now: show more, or less.
+func (m model) moreHint() [2]string {
+	if m.more {
+		return hint(m.keys.More, "less")
+	}
+	return hint(m.keys.More)
 }
 
 func (m model) togglePause() (model, tea.Cmd) {
@@ -249,6 +289,8 @@ func (m model) keyPress(msg tea.KeyPressMsg) (model, tea.Cmd) {
 			return m, nil
 		case m.refreshes() && key.Matches(msg, m.keys.Pause):
 			return m.togglePause()
+		case m.hasMore() && !m.loading && key.Matches(msg, m.keys.More):
+			return m.toggleMore()
 		}
 	}
 	if m.loading && !key.Matches(msg, m.keys.Back, m.keys.Quit) {
@@ -319,7 +361,7 @@ func (m model) render() string {
 		return place(m.width, m.height, notice)
 	}
 	meta, foot := m.frameMeta()
-	view := m.header() + "\n\n" + frame(m.breadcrumb(titleRoom(meta)), meta, foot, m.content()) + "\n" + m.footer()
+	view := m.header() + "\n\n" + frame(m.breadcrumb(titleRoom(meta)), meta, foot, m.content()) + "\n\n" + m.footer()
 	if m.width == 0 {
 		return view
 	}
@@ -413,39 +455,6 @@ func (m model) applyStageReads(msg tea.Msg) (model, tea.Cmd) {
 	return m, nil
 }
 
-// fact is a label and its value in the header.
-type fact struct {
-	label string
-	value cell
-	// middle cuts the value in the middle where it does not fit, as a bucket's name, whose end,
-	// its account and region, tells it apart.
-	middle bool
-	// badge is drawn after the value as a badge, as the stage after its app.
-	badge     string
-	badgeTone styles.Tone
-}
-
-// width is how wide the fact draws: its label, its value and its badge.
-func (f fact) width() int {
-	w := headerLabelWidth + cellWidth(f.value)
-	if f.badge != "" {
-		w += 1 + ansi.StringWidth(f.badge) + 2
-	}
-	return w
-}
-
-// render draws the fact in width, its value cut to what its label and badge leave.
-func (f fact) render(width int) string {
-	badge := ""
-	room := width - headerLabelWidth
-	if f.badge != "" {
-		badge = " " + styles.Badge(f.badge, f.badgeTone)
-		room -= ansi.StringWidth(badge)
-	}
-	value := strings.TrimRight(renderCell(f.value, column{width: max(1, room), middle: f.middle}, nil), " ")
-	return styles.Faint(fmt.Sprintf("%-*s", headerLabelWidth, f.label)) + value + badge
-}
-
 // stageTone is the tone of a stage's badge: the warning for production, where a deploy is felt,
 // and the accent for any other.
 func stageTone(stage string) styles.Tone {
@@ -455,53 +464,42 @@ func stageTone(stage string) styles.Tone {
 	return styles.ToneAccent
 }
 
-// header shows who the interface works as, and where: the profile, account, region and state
-// bucket, and the project here, its app and its stage as a badge. Its three columns sit at the
-// left, in the middle and at the right, where the frame's top border ends; where they do not fit,
-// each takes a share of the width.
+// header shows where the interface works, on one line: the profile, account and region at the
+// left, and the project here, its app and its stage as a badge, at the right, where the frame's
+// top border ends. Where they do not fit, the labels at the left go, the region's first, and then
+// the profile and the account. The state bucket and who the credentials belong to are on the help.
 func (m model) header() string {
 	id := m.ident
-	project := fact{label: "project", value: text("none here", styles.ToneFaint)}
-	if m.project != "" {
-		project = fact{label: "project", value: cell{styles.B(m.project, styles.ToneText)}, badge: m.projectStage, badgeTone: stageTone(m.projectStage)}
-	}
-	columns := [][2]fact{
-		{{label: "profile", value: text(orDash(id.Profile), styles.ToneBody)}, {label: "account", value: text(orDash(id.Account), styles.ToneBody)}},
-		{{label: "region", value: text(orDash(id.Region), styles.ToneBody)}, {label: "bucket", value: text(orDash(id.Bucket), styles.ToneMuted), middle: true}},
-		{project, {label: "as", value: text(orDash(callerName(id.Caller)), styles.ToneMuted)}},
-	}
-	want := make([]int, len(columns))
-	for i, c := range columns {
-		for _, f := range c {
-			want[i] = max(want[i], f.width())
-		}
+	labelled := func(label, value string) headFact {
+		v := text(orDash(value), styles.ToneBody)
+		return headFact{value: append(cell{styles.S(label+" ", styles.ToneFaint)}, v...), short: v}
 	}
 	line := frameWidth - 4
-	widths := shareWidths(want, line-2*(len(columns)-1))
-	for i := range widths {
-		widths[i] = min(widths[i], want[i])
+	project, badge := cell{styles.S("project ", styles.ToneFaint), styles.S("none here", styles.ToneFaint)}, ""
+	if m.project != "" {
+		project = cell{styles.S("project ", styles.ToneFaint), styles.B(m.project, styles.ToneText)}
+		badge = " " + styles.Badge(m.projectStage, stageTone(m.projectStage))
 	}
-	starts := []int{0, (line - widths[1]) / 2, line - widths[2]}
-	if starts[1] < widths[0]+2 || starts[2] < starts[1]+widths[1]+2 {
-		starts = []int{0, widths[0] + 2, widths[0] + widths[1] + 4}
-	}
-	rows := make([]string, 2)
-	for r := range rows {
-		var b strings.Builder
-		at := 0
-		for i, c := range columns {
-			b.WriteString(strings.Repeat(" ", max(0, starts[i]-at)))
-			drawn := c[r].render(widths[i])
-			b.WriteString(drawn)
-			at = max(at, starts[i]) + ansi.StringWidth(drawn)
-		}
-		rows[r] = b.String()
-	}
-	return indent(strings.Join(rows, "\n"))
+	room := max(1, min(cellWidth(project), line/2-ansi.StringWidth(badge)))
+	right := strings.TrimRight(renderCell(project, column{width: room}, nil), " ") + badge
+	facts := []headFact{labelled("profile", id.Profile), labelled("account", id.Account), labelled("region", id.Region)}
+	left := styles.Render(factCell(facts, line-ansi.StringWidth(right)-2)...)
+	return indent(spread(left, right, line))
 }
 
-// headerLabelWidth is the room of a label in the header, the value beside it.
-const headerLabelWidth = 8
+// identity says where the state is kept and who the credentials belong to, for the help: the
+// state bucket, cut in its middle where it does not fit, as its end, the account and region, tells
+// it apart, and the caller.
+func (m model) identity(width int) string {
+	label := "state in "
+	as := cell{sep(), styles.S("as ", styles.ToneFaint), styles.S(orDash(callerName(m.ident.Caller)), styles.ToneMuted)}
+	bucket := styles.Clean(orDash(m.ident.Bucket))
+	if room := max(minColumnWidth, width-ansi.StringWidth(label)-cellWidth(as)); ansi.StringWidth(bucket) > room {
+		bucket = cutMiddle(bucket, room)
+	}
+	line := append(cell{styles.S(label, styles.ToneFaint), styles.S(bucket, styles.ToneMuted)}, as...)
+	return ansi.Truncate(styles.Render(line...), width, "…")
+}
 
 // cellWidth is how wide a cell's text is.
 func cellWidth(c cell) int {
@@ -512,52 +510,8 @@ func cellWidth(c cell) int {
 	return w
 }
 
-// shareWidths shares width among columns that want so much each. When every column fits an
-// equal share, each gets one, so the columns line up as they always do. Otherwise a column that
-// wants less than its share keeps what it wants, and what it leaves goes to the others, so a
-// long state bucket is not cut while the project beside it leaves room. What is left once every
-// column has what it wants is shared out evenly.
-func shareWidths(want []int, width int) []int {
-	n := len(want)
-	out := make([]int, n)
-	if n == 0 {
-		return out
-	}
-	if slices.Max(want) <= width/n {
-		for i := range out {
-			out[i] = width / n
-		}
-		return out
-	}
-	open := make([]bool, n)
-	for i := range open {
-		open[i] = true
-	}
-	left, count := width, n
-	for settled := true; settled && count > 0; {
-		settled = false
-		for i, w := range want {
-			if open[i] && w <= left/count {
-				out[i], open[i] = w, false
-				left -= w
-				count--
-				settled = true
-			}
-		}
-	}
-	for i := range out {
-		switch {
-		case count == 0:
-			out[i] += left / n
-		case open[i]:
-			out[i] = left / count
-		}
-	}
-	return out
-}
-
 // callerName is the arn of the caller without its partition, service and account, which the
-// header shows already: user/levi, or assumed-role/admin/levi. What is not an arn stays whole.
+// header shows: user/levi, or assumed-role/admin/levi. What is not an arn stays whole.
 func callerName(arn string) string {
 	parts := strings.SplitN(arn, ":", 6)
 	if len(parts) < 6 || parts[0] != "arn" || parts[5] == "" {
@@ -576,10 +530,11 @@ const (
 )
 
 // trail names where a page sits, from the stages down: a diff and an invocation under the page
-// they were opened from.
+// they were opened from. The app and the stage, always the second and third steps, go by their
+// names alone; a step further down says its kind, as a function, a resource or a line.
 func (m model) trail(p page) []string {
 	stage := func(ref cli.StageRef) []string {
-		return []string{crumbStages, crumb("app", ref.App), crumb("stage", ref.Stage)}
+		return []string{crumbStages, ref.App, ref.Stage}
 	}
 	ref := m.state.stage.ref
 	switch p {
@@ -626,7 +581,7 @@ func (m model) trail(p page) []string {
 }
 
 // crumbLabel separates the kind of a step of the trail from its name, which the breadcrumb draws
-// faint before it: app shop, stage dev, function api.
+// faint before it: function api, resource orders.
 const crumbLabel = "\x00"
 
 // crumb is a step of the trail of a kind, by its name.
@@ -875,13 +830,19 @@ func (m model) frameMeta() (string, string) {
 			full:  styles.Render(styles.S("as of "+at+", could not read again", styles.ToneWarning)),
 			short: styles.Render(styles.S("as of "+at, styles.ToneWarning)),
 		})
-	default:
+	case m.paused:
 		foot = append(foot, footPart{full: styles.Faint("read at " + at)})
 	}
 	if m.paused {
 		foot = append(foot, footPart{full: styles.Render(styles.S("⏸ paused", styles.ToneWarning))})
 	}
 	return meta, fitFoot(foot, frameWidth-6)
+}
+
+// tabKeys names the keys that open one of n tabs, for the end of their row: tab, which opens the
+// next, and the number of each, as the key map binds them.
+func tabKeys(n int) string {
+	return keys.Keys.NextTab.Help().Key + " or 1-" + strconv.Itoa(n)
 }
 
 // footPart is a part of the frame's foot, with a shorter form for when the foot does not fit.
@@ -927,7 +888,7 @@ func (m model) footer() string {
 		status = ansi.Truncate(status, budget, "…")
 	}
 	width := frameWidth - 3 - ansi.StringWidth(status)
-	left := m.fitHints(width, m.shortHelp()...)
+	left := m.fitHints(width, m.footHints()...)
 	if f := m.pageFilter(); f != nil && f.active {
 		left = f.view(width, m.keys)
 	}
@@ -1044,7 +1005,61 @@ func (m model) confirmHints() [][2]string {
 	return [][2]string{{"y/n", "yes / no"}, {"←/→", chooseHint[1]}, hint(k.View, "confirm"), hint(k.Back, "cancel")}
 }
 
-// shortHelp is the hints the footer shows for the page.
+// footHintCount is how many hints the footer shows before help and back or quit.
+const footHintCount = 4
+
+// footHints are the hints of the page the footer shows: the first footHintCount that are the
+// page's own, in their order, then help and back or quit, which end them. The keys every page
+// has, to move, switch tab, copy, pause and refresh, are on the help, and are shown only where the
+// page has fewer of its own, but for p while refreshing is paused, which says how to resume. On a
+// page that leaves something out, m is the last of the footHintCount, so what it hides is found.
+func (m model) footHints() [][2]string {
+	all := m.shortHelp()
+	more := m.hasMore() && len(all) > 2
+	if len(all) <= footHintCount+2 && !more {
+		return all
+	}
+	page, end := all[:len(all)-2], all[len(all)-2:]
+	room := footHintCount
+	if more {
+		room--
+	}
+	keep, kept := make([]bool, len(page)), 0
+	for i, h := range page {
+		if m.paused && h == m.pauseHint() {
+			keep[i] = true
+			kept++
+		}
+	}
+	for _, own := range []bool{true, false} {
+		for i, h := range page {
+			if kept < room && !keep[i] && m.everywhere(h) != own {
+				keep[i] = true
+				kept++
+			}
+		}
+	}
+	out := make([][2]string, 0, footHintCount+2)
+	for i, h := range page {
+		if keep[i] {
+			out = append(out, h)
+		}
+	}
+	if more {
+		out = append(out, m.moreHint())
+	}
+	return append(out, end...)
+}
+
+// everywhere says a hint is of a key the help lists and the footer leaves to it while the page
+// has keys of its own: up and down, the next tab, copy and pause by their keys, refresh while it
+// does no more than read the page again, and remove, which is not a key to reach for.
+func (m model) everywhere(h [2]string) bool {
+	k := m.keys
+	return slices.Contains([]string{upDown, k.NextTab.Help().Key, k.Copy.Help().Key, k.Pause.Help().Key, k.Remove.Help().Key}, h[0]) || h == hint(k.Refresh)
+}
+
+// shortHelp is the hints of the page, all of them, of which the footer shows what footHints keeps.
 func (m model) shortHelp() [][2]string {
 	k := m.keys
 	if m.error != "" || m.showHelp {
@@ -1195,7 +1210,7 @@ func helpSections(k keys.KeyMap) []helpSection {
 			{name(k.View), "a change's diff"}, {name(k.Remove), "remove the stage"}, {name(k.Unlock), "release a lock"},
 			{name(k.Yes) + " " + name(k.No), "answer a dialog"}, {name(k.Filter), "filter a table"}, {name(k.Fold), "fold a group"},
 			{name(k.GroupBy) + " on a plan", "by kind / action"}, {name(k.Copy), "copy"},
-			{name(k.Refresh) + " " + name(k.Pause), "refresh / pause"},
+			{name(k.Refresh) + " " + name(k.Pause), "refresh / pause"}, {name(k.More), "more / less detail"},
 		}},
 		{"function", [][2]string{
 			{name(k.Invoke), "invoke in aws"}, {name(k.RunLocal), "run on this machine"}, {name(k.EditEvent), "edit the event"},
@@ -1230,6 +1245,9 @@ type helpLayout struct {
 	padY, padX int
 	notes      bool
 	close      bool
+	// identity draws the line under the keys that says where the state is kept and who the
+	// credentials belong to, in the width it is given.
+	identity func(width int) string
 }
 
 // helpView draws the key reference in a card, in the roomiest layout the content area holds.
@@ -1271,6 +1289,7 @@ func (m model) helpView() string {
 	var body string
 	var last helpLayout
 	for _, l := range layouts {
+		l.identity = m.identity
 		body, last = l.body(), l
 		if lipgloss.Width(body) <= l.width() && lipgloss.Height(body) <= l.height() {
 			break
@@ -1289,7 +1308,7 @@ func (l helpLayout) width() int { return contentWidth - 4 - 2*l.padX }
 func (l helpLayout) height() int { return contentHeight - 2 - 2*l.padY }
 
 // body draws the sections side by side, each key in a column as wide as its longest, with the
-// notes below.
+// identity and the notes below.
 func (l helpLayout) body() string {
 	columns := make([]string, 0, len(l.sections))
 	for i, s := range l.sections {
@@ -1309,6 +1328,9 @@ func (l helpLayout) body() string {
 		columns = append(columns, column)
 	}
 	parts := []string{lipgloss.JoinHorizontal(lipgloss.Top, columns...)}
+	if l.identity != nil {
+		parts = append(parts, "", l.identity(l.width()))
+	}
 	if l.notes {
 		parts = append(parts, "")
 		for _, n := range helpNotes {

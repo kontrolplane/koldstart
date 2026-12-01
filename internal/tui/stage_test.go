@@ -137,7 +137,7 @@ func TestStageMetricsUnavailable(t *testing.T) {
 	f := newFake(t)
 	f.metricsErr = errAWS
 	m := started(t, f)
-	if v := screen(m); m.error != "" || !strings.Contains(v, "could not read the metrics: aws said no") || !strings.Contains(v, "orders-dev-api") {
+	if v := screen(m); m.error != "" || !strings.Contains(v, "could not read the metrics: aws said no") || !strings.Contains(v, "▌ api ") {
 		t.Errorf("error %q; screen:\n%s", m.error, v)
 	}
 	if v := screen(pressKeys(t, m, "tab")); strings.Contains(v, "metrics") {
@@ -187,7 +187,7 @@ func TestStageUnreadable(t *testing.T) {
 		t.Fatalf("the stage:\n%s", v)
 	}
 	f.err = nil
-	if v := screen(pressKeys(t, m, "r")); !strings.Contains(v, "orders-prod-api") {
+	if v := screen(pressKeys(t, m, "r", "m")); !strings.Contains(v, "orders-prod-api") {
 		t.Errorf("r did not read the stage again:\n%s", v)
 	}
 }

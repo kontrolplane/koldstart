@@ -60,8 +60,9 @@ var themeTextTones = map[string]styles.Tone{
 
 // TestContrast checks every tone of text reads at 4.5:1 on the base, and on the selection as a
 // selected row paints it, once lifted; that the cursor's marker and the symbols of the statuses
-// read at 3:1 on both; and that the labels of the buttons read at 4.5:1, in both themes, in
-// truecolor and in 256 colours.
+// read at 3:1 on both; that the text of a line a diff adds or removes reads at 4.5:1 on its ground,
+// what changed on its mark, and its sign at 3:1; and that the labels of the buttons read at
+// 4.5:1, in both themes, in truecolor and in 256 colours.
 func TestContrast(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -92,6 +93,13 @@ func TestContrast(t *testing.T) {
 			for _, symbol := range []styles.Tone{styles.ToneSuccess, styles.ToneWarning, styles.ToneDanger, styles.ToneInfo, styles.ToneAccent} {
 				check("a symbol on the base", p.Color(symbol), p.Base, 3)
 				check("a symbol on the selection", p.Color(symbol), p.Selection, 3)
+			}
+			for name, tone := range map[string]styles.Tone{"added": styles.ToneSuccess, "removed": styles.ToneDanger} {
+				for _, text := range []string{"body", "muted"} {
+					check(text+" on a line "+name, p.Color(themeTextTones[text]), p.DiffGround(tone), 4.5)
+				}
+				check("what changed on a line "+name, p.Text, p.DiffMark(tone), 4.5)
+				check("the sign of a line "+name, p.Color(tone), p.DiffGround(tone), 3)
 			}
 			check("an unfocused button", p.Muted, p.Surface, 4.5)
 			for name, tone := range map[string]styles.Tone{"text": styles.ToneText, "warning": styles.ToneWarning, "danger": styles.ToneDanger} {
