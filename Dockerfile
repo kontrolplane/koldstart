@@ -30,7 +30,7 @@ FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa
 # for a shell in ci. it runs as root, so a checkout mounted into it is writable; locally, pass
 # --user "$(id -u):$(id -g)" to keep the files yours. HOME is /tmp, writable by any user, for the
 # caches of go and koldstart.
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=go /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=uv /uv /usr/local/bin/uv
