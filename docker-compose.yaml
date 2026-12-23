@@ -4,7 +4,7 @@
 services:
   floci:
     container_name: "${FLOCI_DOCKER_NAME:-koldstart-floci}"
-    image: floci/floci:2.5.0@sha256:a0fbf944d7f338cc0856f1ef83831ea749ff2be71956eb7a7fce08fc21458e19
+    image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
     ports:
       - "127.0.0.1:4566:4566"
     volumes:

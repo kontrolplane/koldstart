@@ -12,7 +12,7 @@ Feature flags in go, on two routes of the stage's http api: `GET /flags/{name}` 
   ```
 
   `lambda.norpc` leaves out the rpc mode of aws-lambda-go, which `provided.al2023` does not use. The binary goes in the zip as `bootstrap`, which the runtime runs.
-- the flags keep paths of this machine, the commit and the build id out of the binary, and go.mod pins `toolchain go1.27.3`, so the same code builds the same bytes on a laptop and in continuous integration, and the zip's hash says whether the code changed. A deploy whose only change is code uploads the zip and makes one `UpdateFunctionCode` call.
+- the flags keep paths of this machine, the commit and the build id out of the binary, and go.mod pins `toolchain go1.27.5`, so the same code builds the same bytes on a laptop and in continuous integration, and the zip's hash says whether the code changed. A deploy whose only change is code uploads the zip and makes one `UpdateFunctionCode` call.
 - dependencies are compiled in, from the versions go.sum records. A function needs go on the `PATH` to build, and no docker.
 
 The handler is split from its wiring: [main.go](./cmd/api/main.go) reads `FLAGS_NAME`, which `link` sets, and starts lambda; [handler.go](./cmd/api/handler.go) answers the routes; [store.go](./cmd/api/store.go) keeps the flags in the table behind a small interface, with a conditional put that refuses a change to a version the flag is no longer at. A refused change is a `412`, or a `428` for a `PUT` without `if-match` of a flag that exists, and every error is `application/problem+json`. The function logs one json line for each request, at the level lambda sets as `AWS_LAMBDA_LOG_LEVEL`, with `message` as the key of what happened.

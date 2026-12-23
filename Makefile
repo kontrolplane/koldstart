@@ -7,10 +7,10 @@ stamp   := github.com/kontrolplane/koldstart/internal/version
 ldflags := -s -w -X $(stamp).buildVersion=$(version) -X $(stamp).buildCommit=$(commit) -X $(stamp).buildDate=$(date)
 
 # The tools, at the versions ci uses. go run builds each once and caches it.
-golangci-lint := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
-govulncheck   := go run golang.org/x/vuln/cmd/govulncheck@v1.9.0
+golangci-lint := go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+govulncheck   := go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 actionlint    := go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-goreleaser    := go run github.com/goreleaser/goreleaser/v2@v2.20.0
+goreleaser    := go run github.com/goreleaser/goreleaser/v2@v2.20.7
 
 .PHONY: check test test-examples lint vuln build image snapshot schema emulator emulator-down test-emulator local local-ui vhs
 
