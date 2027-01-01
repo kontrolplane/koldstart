@@ -10,14 +10,14 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1164.0",
-    "@aws-sdk/client-sqs": "^3.1164.0",
-    "@aws-sdk/client-ssm": "^3.1162.0",
-    "@aws-sdk/lib-dynamodb": "^3.1164.0"
+    "@aws-sdk/client-dynamodb": "^3.1198.0",
+    "@aws-sdk/client-sqs": "^3.1198.0",
+    "@aws-sdk/client-ssm": "^3.1198.0",
+    "@aws-sdk/lib-dynamodb": "^3.1198.0"
   },
   "devDependencies": {
-    "@types/aws-lambda": "^8.10.164",
-    "@types/node": "^26.6.6",
-    "typescript": "^7.0.2"
+    "@types/aws-lambda": "^8.10.166",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }
